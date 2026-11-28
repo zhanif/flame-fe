@@ -110,6 +110,7 @@ export interface DiscordChannel {
 export interface UserProfile {
   id: string;
   name: string | null;
+  username: string | null;
   avatar_url: string | null;
   kind: 'user' | 'system';
 }
@@ -692,7 +693,7 @@ export interface InvasionPlayerLevelStat {
   accuracy: number;
 }
 
-export type InvasionPlayerType = 'human' | 'bot';
+export type InvasionPlayerType = 'user' | 'system';
 
 /** Per-stat percentages of the level's own value: 100 keeps it, 0 removes the stat. Missing means 100. */
 export interface InvasionPlayerStatWeight {
@@ -705,17 +706,36 @@ export interface InvasionPlayerStatWeight {
   accuracy?: number;
 }
 
-/** A row of the invasion player table. A human player only exists after `/invasion register`. */
+/** A row of the invasion player table. A user only exists after `/invasion register`. */
 export interface InvasionPlayer {
   id: string;
   user_id: string;
   name: string;
+  avatar_url: string | null;
   type: InvasionPlayerType;
   coins: number;
   level: number;
   guild_level: number | null;
   stat_weight: InvasionPlayerStatWeight;
   terms_accepted_at: string | null;
+  created_at: string;
+}
+
+export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant';
+
+/** A row of the invasion transaction table: one coin movement, or one item grant. `item_name` is the
+ *  snapshot taken when the movement was written, so it stays readable after the item changes. */
+export interface InvasionTransaction {
+  id: string;
+  player_id: string;
+  player_user_id: string;
+  player_name: string;
+  player_avatar_url: string | null;
+  player_type: InvasionPlayerType;
+  item_id: string | null;
+  item_name: string | null;
+  amount: number;
+  type: InvasionTransactionType;
   created_at: string;
 }
 
@@ -1151,9 +1171,9 @@ export const api = {
   invasion: {
     overview: (guildId: string) => apiCall<InvasionOverview>(`/guilds/${guildId}/m/invasion/overview`),
     config: (guildId: string) => apiCall<InvasionConfig>(`/guilds/${guildId}/m/invasion/config`),
-    players: (guildId: string, query: { page: number; limit: number; search?: string }) =>
+    players: (guildId: string, query: { page: number; limit: number; search?: string; type?: InvasionPlayerType }) =>
       apiCall<{ players: InvasionPlayer[]; pagination: Pagination }>(
-        `/guilds/${guildId}/m/invasion/players?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}`,
+        `/guilds/${guildId}/m/invasion/players?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
       ),
     addSystemPlayer: (guildId: string, input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight }) =>
       apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
@@ -1162,6 +1182,10 @@ export const api = {
     removePlayer: (guildId: string, id: string) => apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/${id}`, 'DELETE'),
     playerItems: (guildId: string, id: string) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`),
+    transactions: (guildId: string, query: { page: number; limit: number; search?: string; type?: InvasionTransactionType }) =>
+      apiCall<{ transactions: InvasionTransaction[]; pagination: Pagination }>(
+        `/guilds/${guildId}/m/invasion/transactions?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
+      ),
     grantPlayerItem: (guildId: string, id: string, input: { item_id: string; quantity: number }) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`, 'POST', input),
     saveConfig: (guildId: string, patch: Record<string, unknown>) =>

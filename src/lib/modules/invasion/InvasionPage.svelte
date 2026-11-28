@@ -75,6 +75,6 @@
   {:else if tab === 'players'}
     <PlayersTab {guildId} {config} {isAdmin} />
   {:else if tab === 'transactions'}
-    <TransactionsTab />
+    <TransactionsTab {guildId} />
   {/if}
 </div>

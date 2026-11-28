@@ -1,12 +1,15 @@
 <script lang="ts">
   import Card from '$lib/components/Card.svelte';
   import ItemsSkeleton from '$lib/modules/invasion/items/ItemsSkeleton.svelte';
+  import PlayersSkeleton from '$lib/modules/invasion/players/PlayersSkeleton.svelte';
   import SettingsSkeleton from '$lib/modules/invasion/settings/SettingsSkeleton.svelte';
   import StatisticSkeleton from '$lib/modules/invasion/statistic/StatisticSkeleton.svelte';
+  import TransactionsSkeleton from '$lib/modules/invasion/transactions/TransactionsSkeleton.svelte';
   import { urlParam } from '$lib/utils/url-param';
 
   // The whole Invasion page body while the installed-module list is still loading: the two tab groups, then the
-  // shape of the view the address asks for (its stats, its settings or the item catalog).
+  // shape of the view the address asks for (its stats, its settings, the item catalog, its players or its
+  // transaction history).
   let { isAdmin }: { isAdmin: boolean } = $props();
 
   const tab = $derived(urlParam('tab', 'statistic').value);
@@ -30,11 +33,15 @@
     <SettingsSkeleton />
   {:else if tab === 'items'}
     <ItemsSkeleton {isAdmin} />
-  {:else if tab === 'statistic'}
-    <StatisticSkeleton />
-  {:else}
+  {:else if tab === 'players'}
+    <PlayersSkeleton {isAdmin} />
+  {:else if tab === 'transactions'}
+    <TransactionsSkeleton />
+  {:else if tab === 'rounds'}
     <Card>
-      <div class="h-3 w-24 rounded bg-zinc-800/40 animate-pulse"></div>
+      <div class="h-3.5 w-40 rounded bg-zinc-800/40 animate-pulse"></div>
     </Card>
+  {:else}
+    <StatisticSkeleton />
   {/if}
 </div>
