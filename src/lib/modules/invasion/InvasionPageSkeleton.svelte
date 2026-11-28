@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Card from '$lib/components/Card.svelte';
   import ItemsSkeleton from '$lib/modules/invasion/items/ItemsSkeleton.svelte';
   import PlayersSkeleton from '$lib/modules/invasion/players/PlayersSkeleton.svelte';
+  import RoundsSkeleton from '$lib/modules/invasion/rounds/RoundsSkeleton.svelte';
   import SettingsSkeleton from '$lib/modules/invasion/settings/SettingsSkeleton.svelte';
   import StatisticSkeleton from '$lib/modules/invasion/statistic/StatisticSkeleton.svelte';
   import TransactionsSkeleton from '$lib/modules/invasion/transactions/TransactionsSkeleton.svelte';
@@ -38,9 +38,7 @@
   {:else if tab === 'transactions'}
     <TransactionsSkeleton />
   {:else if tab === 'rounds'}
-    <Card>
-      <div class="h-3.5 w-40 rounded bg-zinc-800/40 animate-pulse"></div>
-    </Card>
+    <RoundsSkeleton />
   {:else}
     <StatisticSkeleton />
   {/if}

@@ -723,6 +723,37 @@ export interface InvasionPlayer {
 
 export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant';
 
+export type InvasionRoundType =
+  | 'raid'
+  | 'challenge'
+  | 'versus'
+  | 'mission'
+  | 'training'
+  | 'tournament_round_of_16'
+  | 'tournament_quarterfinals'
+  | 'tournament_semifinals'
+  | 'tournament_final';
+
+export type InvasionRoundStatus = 'started' | 'finished';
+
+export type InvasionRoundMvpCalculation = 'performance' | 'damage_dealt';
+
+/** A row of the invasion round table: what kind of round it is, its state, where it was held and how
+ *  many players joined it. */
+export interface InvasionRound {
+  id: string;
+  number: number;
+  type: InvasionRoundType;
+  status: InvasionRoundStatus;
+  mvp_calculation: InvasionRoundMvpCalculation;
+  difficulty: number;
+  channel_id: string | null;
+  channel_name: string | null;
+  channel_type: number | null;
+  player_count: number;
+  created_at: string;
+}
+
 /** A row of the invasion transaction table: one coin movement, or one item grant. `item_name` is the
  *  snapshot taken when the movement was written, so it stays readable after the item changes. */
 export interface InvasionTransaction {
@@ -825,8 +856,12 @@ export interface InvasionRarity {
   updated_at: string;
 }
 
+export type InvasionEffectTarget = 'single' | 'aoe' | 'all';
+export type InvasionEffectTargeting = 'hostile' | 'friendly';
+
 export interface InvasionItemEffect {
   id: string;
+  key: string;
   guild_id: string;
   name: string;
   description: string | null;
@@ -844,11 +879,15 @@ export interface InvasionItemEffect {
 }
 
 export interface InvasionItemEffectRef {
-  effect_id: string;
+  key: string;
   value: number;
   value_type: InvasionEffectValueType;
   /** Turns the effect stays on the target from this item; 0 keeps it permanently, 1 applies on the turn it is used. */
   lasting_turns: number;
+  target: InvasionEffectTarget;
+  /** Percent chance (0-100) the effect lands once the item hits. */
+  chance: number;
+  targeting: InvasionEffectTargeting;
 }
 
 export interface InvasionItem {
@@ -1185,6 +1224,10 @@ export const api = {
     transactions: (guildId: string, query: { page: number; limit: number; search?: string; type?: InvasionTransactionType }) =>
       apiCall<{ transactions: InvasionTransaction[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/transactions?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
+      ),
+    rounds: (guildId: string, query: { page: number; limit: number; type?: InvasionRoundType; status?: InvasionRoundStatus }) =>
+      apiCall<{ rounds: InvasionRound[]; pagination: Pagination }>(
+        `/guilds/${guildId}/m/invasion/rounds?page=${query.page}&limit=${query.limit}${query.type ? `&type=${query.type}` : ''}${query.status ? `&status=${query.status}` : ''}`,
       ),
     grantPlayerItem: (guildId: string, id: string, input: { item_id: string; quantity: number }) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`, 'POST', input),

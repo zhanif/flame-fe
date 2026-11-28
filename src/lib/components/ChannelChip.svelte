@@ -2,8 +2,9 @@
   import type { DiscordChannel } from '$lib/api/endpoints';
   import { channelIcon } from '$lib/utils/channel-icons';
 
-  // A channel as a small chip with an icon for its kind; `missing` when it was deleted.
-  let { channel, missing = 'Deleted channel' }: { channel?: DiscordChannel; missing?: string } = $props();
+  // A channel as a small chip with an icon for its kind; `missing` when it was deleted. Only the name
+  // and kind are needed, so a row that carries just those can use the same chip.
+  let { channel, missing = 'Deleted channel' }: { channel?: Pick<DiscordChannel, 'name' | 'type'>; missing?: string } = $props();
 
   const Icon = $derived(channelIcon(channel?.type));
 </script>
