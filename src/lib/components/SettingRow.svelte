@@ -5,21 +5,37 @@
   // right. On a narrow screen the control drops under the text. Rows are separated by a thin line.
   // `chips` are the short facts of a setting (its range, its default) as small tags under the hint, so the hint can stay one sentence.
   // Pass `hintSnippet` instead of `hint` when the hint needs a styled piece (a command pill).
+  // `caption` sets the title as a small uppercase grey label instead of a white heading.
   let {
     title,
     hint,
     hintSnippet,
     chips = [],
     error = false,
+    variant = 'default',
     children,
-  }: { title: string; hint?: string; hintSnippet?: Snippet; chips?: string[]; error?: boolean; children: Snippet } = $props();
+  }: {
+    title: string;
+    hint?: string;
+    hintSnippet?: Snippet;
+    chips?: string[];
+    error?: boolean;
+    variant?: 'default' | 'caption';
+    children: Snippet;
+  } = $props();
 </script>
 
 <div
   class="flex flex-col gap-3 py-5 first:pt-0 last:pb-0 border-b border-zinc-800/40 last:border-b-0 sm:flex-row sm:items-start sm:justify-between sm:gap-8"
 >
   <div class="min-w-0 sm:max-w-md">
-    <p class="text-sm font-semibold text-zinc-100">{title}</p>
+    <p
+      class={variant === 'caption'
+        ? 'text-[11px] font-semibold uppercase tracking-wider text-zinc-400'
+        : 'text-sm font-semibold text-zinc-100'}
+    >
+      {title}
+    </p>
     {#if hintSnippet}
       <p class="mt-1 text-xs leading-relaxed {error ? 'text-red-400' : 'text-zinc-500'}">{@render hintSnippet()}</p>
     {:else if hint}

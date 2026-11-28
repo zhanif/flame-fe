@@ -1,6 +1,5 @@
 <script lang="ts">
   import PageHeader from '$lib/components/PageHeader.svelte';
-  import SaveButton from '$lib/components/SaveButton.svelte';
   import Tabs from '$lib/components/Tabs.svelte';
   import WarningBanner from '$lib/components/WarningBanner.svelte';
   import ItemsTab from '$lib/modules/invasion/items/ItemsTab.svelte';
@@ -26,9 +25,6 @@
   let overview: InvasionOverview | null = $state(null);
   let config: InvasionConfig | null = $state(null);
   let loading = $state(true);
-  let saving = $state(false);
-  let dirty = $state(false);
-  let settingsTab: any = $state(null);
 
   onMount(async () => {
     const [counts, settings] = await Promise.allSettled([api.invasion.overview(guildId), api.invasion.config(guildId)]);
@@ -68,10 +64,7 @@
     {/if}
   {:else if tab === 'settings'}
     {#if config}
-      <SettingsTab bind:this={settingsTab} {guildId} {config} {isAdmin} onSaved={next => (config = next)} bind:saving bind:dirty />
-      <div class="flex justify-end">
-        <SaveButton onclick={() => settingsTab?.save()} disabled={!isAdmin || !dirty} {saving} />
-      </div>
+      <SettingsTab {guildId} {config} {isAdmin} onSaved={next => (config = next)} />
     {:else}
       <SettingsSkeleton />
     {/if}
@@ -80,7 +73,7 @@
   {:else if tab === 'rounds'}
     <RoundsTab />
   {:else if tab === 'players'}
-    <PlayersTab />
+    <PlayersTab {guildId} {config} {isAdmin} />
   {:else if tab === 'transactions'}
     <TransactionsTab />
   {/if}

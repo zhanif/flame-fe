@@ -12,7 +12,6 @@
   <div class="flex items-center justify-between gap-3">
     <div class="h-3 w-16 rounded bg-zinc-800/40 animate-pulse"></div>
     <div class="flex items-center gap-2">
-      <ControlSkeleton class="w-28" h="h-8" />
       {#if isAdmin}<ControlSkeleton class="w-28" h="h-8" />{/if}
     </div>
   </div>

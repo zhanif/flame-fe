@@ -5,7 +5,7 @@
   import { caps } from '$lib/ui';
 
   // The content panel of one item-configuration section while its definitions are on the way: the heading
-  // (title and one line, straight from the section list) over the shape of whatever it will hold.
+  // (straight from the section list) over the shape of whatever it will hold.
   let { section, isAdmin }: { section: ItemConfigSection; isAdmin: boolean } = $props();
 
   const info = $derived(itemConfigSection(section));
@@ -13,7 +13,6 @@
 
 <Card>
   <SectionTitle icon={info.icon} title={info.label} />
-  <p class="mt-1 text-xs text-zinc-500">{info.description}</p>
 
   {#if section === 'general'}
     <div class="mt-4">
@@ -24,7 +23,9 @@
         </div>
         <div class="h-9 w-32 shrink-0 rounded-lg bg-zinc-800/40 animate-pulse"></div>
       </div>
-      <div class="mt-5 flex justify-end"><div class="h-8 w-32 rounded-lg bg-zinc-800/40 animate-pulse"></div></div>
+    </div>
+    <div class="mt-5 flex justify-end border-t border-zinc-800/40 pt-4">
+      <div class="h-8 w-32 rounded-lg bg-zinc-800/40 animate-pulse"></div>
     </div>
   {:else if section === 'effect'}
     <div class="mt-4 overflow-hidden">
@@ -49,9 +50,9 @@
       </div>
     </div>
   {:else if section === 'rarity'}
-    <div class="mt-4 space-y-2">
+    <div class="mt-4 divide-y divide-zinc-800/40">
       {#each Array(6) as _}
-        <div class="rounded-xl bg-zinc-900 px-3 py-2.5 ring-1 ring-zinc-800/60">
+        <div class="px-1 py-3">
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
             <div class="h-4 w-32 rounded bg-zinc-800/40 animate-pulse"></div>
             <div class="grid w-full grid-cols-2 gap-x-4 gap-y-1 sm:ml-auto sm:w-auto sm:grid-cols-[4rem_3rem_5rem_4rem]">
@@ -72,10 +73,10 @@
       {/each}
     </div>
   {:else}
-    <div class="mt-4 space-y-2">
+    <div class="mt-4 divide-y divide-zinc-800/40">
       {#each Array(6) as _}
-        <div class="overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-zinc-800/60">
-          <div class="flex items-center gap-3 px-3 py-2.5">
+        <div class="px-1 py-3">
+          <div class="flex items-center gap-3">
             <div class="min-w-0 flex-1 space-y-1.5">
               <div class="h-4 w-40 rounded bg-zinc-800/40 animate-pulse"></div>
               <div class="h-3 w-24 rounded bg-zinc-800/30 animate-pulse"></div>

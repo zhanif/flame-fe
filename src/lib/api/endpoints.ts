@@ -674,21 +674,74 @@ export interface InvasionOverview {
 }
 
 export type InvasionChannelType = 'thread' | 'channel';
-export type InvasionLevellingMode = 'schema' | 'built_in';
+export type InvasionPlayerLevellingMode = 'schema' | 'built_in';
 
-export interface InvasionLevelRole {
+export interface InvasionPlayerLevelRole {
   role_id: string;
   level: number;
+}
+
+export interface InvasionPlayerLevelStat {
+  level: number;
+  hp: number;
+  mana: number;
+  agility: number;
+  attack: number;
+  defense: number;
+  stamina: number;
+  accuracy: number;
+}
+
+export type InvasionPlayerType = 'human' | 'bot';
+
+/** Per-stat percentages of the level's own value: 100 keeps it, 0 removes the stat. Missing means 100. */
+export interface InvasionPlayerStatWeight {
+  hp?: number;
+  mana?: number;
+  agility?: number;
+  attack?: number;
+  defense?: number;
+  stamina?: number;
+  accuracy?: number;
+}
+
+/** A row of the invasion player table. A human player only exists after `/invasion register`. */
+export interface InvasionPlayer {
+  id: string;
+  user_id: string;
+  name: string;
+  type: InvasionPlayerType;
+  coins: number;
+  level: number;
+  guild_level: number | null;
+  stat_weight: InvasionPlayerStatWeight;
+  terms_accepted_at: string | null;
+  created_at: string;
+}
+
+/** One item a player holds, as the dashboard's inventory lists it. */
+export interface InvasionPlayerItem {
+  id: string;
+  item_id: string;
+  name: string;
+  type: string;
+  rarity_id: string | null;
+  count: number;
+  remaining_uses: number;
+  level: number;
+  created_at: string;
 }
 
 export interface InvasionConfig {
   channel_type: InvasionChannelType;
   channel_id: string | null;
   active_tag_id: string | null;
-  levelling_mode: InvasionLevellingMode;
-  level_roles: InvasionLevelRole[];
+  player_levelling_mode: InvasionPlayerLevellingMode;
+  player_level_roles: InvasionPlayerLevelRole[];
+  player_level_stats: InvasionPlayerLevelStat[];
   participant_role_id: string | null;
   freeze_transactions: boolean;
+  starting_coins: number;
   alias_threshold: number;
   warnings: string[];
 }
@@ -1098,6 +1151,19 @@ export const api = {
   invasion: {
     overview: (guildId: string) => apiCall<InvasionOverview>(`/guilds/${guildId}/m/invasion/overview`),
     config: (guildId: string) => apiCall<InvasionConfig>(`/guilds/${guildId}/m/invasion/config`),
+    players: (guildId: string, query: { page: number; limit: number; search?: string }) =>
+      apiCall<{ players: InvasionPlayer[]; pagination: Pagination }>(
+        `/guilds/${guildId}/m/invasion/players?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}`,
+      ),
+    addSystemPlayer: (guildId: string, input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight }) =>
+      apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
+    updateSystemPlayer: (guildId: string, id: string, input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight }) =>
+      apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}`, 'PUT', input),
+    removePlayer: (guildId: string, id: string) => apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/${id}`, 'DELETE'),
+    playerItems: (guildId: string, id: string) =>
+      apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`),
+    grantPlayerItem: (guildId: string, id: string, input: { item_id: string; quantity: number }) =>
+      apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`, 'POST', input),
     saveConfig: (guildId: string, patch: Record<string, unknown>) =>
       apiCall<InvasionConfig>(`/guilds/${guildId}/m/invasion/config`, 'PUT', patch),
     itemMeta: (guildId: string) => apiCall<InvasionItemMeta>(`/guilds/${guildId}/m/invasion/items/meta`),

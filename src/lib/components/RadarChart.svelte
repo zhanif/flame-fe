@@ -23,7 +23,7 @@
 
   const PAD = 30;
   const RINGS = [0.25, 0.5, 0.75, 1];
-  const TOOLTIP_WIDTH = 150;
+  const TOOLTIP_WIDTH = 210;
   const TWO_PI = Math.PI * 2;
   const center = $derived(size / 2);
   const radius = $derived(size / 2 - PAD);
@@ -130,18 +130,18 @@
 
   {#if active !== null}
     <div
-      class="pointer-events-none absolute z-10 rounded-lg bg-zinc-900/95 p-2 shadow-lg ring-1 ring-zinc-700"
+      class="pointer-events-none absolute z-10 min-w-0 rounded-lg bg-zinc-900/95 p-2.5 shadow-lg ring-1 ring-zinc-700"
       style="left: {tooltipLeft}px; top: {cursor.y}px; width: {TOOLTIP_WIDTH}px; transform: translate(-50%, {tooltipBelow
         ? '14px'
         : 'calc(-100% - 14px)'})"
     >
       <p class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{labels[active].replaceAll('\n', ' ')}</p>
-      <div class="mt-1 space-y-0.5">
+      <div class="mt-1.5 space-y-1">
         {#each series as s (s.label)}
-          <div class="flex items-center gap-1.5 text-xs">
+          <div class="flex items-center gap-2 text-xs">
             <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current {toneText[s.tone]}"></span>
             <span class="min-w-0 flex-1 truncate text-zinc-400">{s.label}</span>
-            <span class="shrink-0 tabular-nums text-zinc-100">{format(s.values[active], active)}</span>
+            <span class="shrink-0 tabular-nums text-zinc-100" title={String(s.values[active])}>{format(s.values[active], active)}</span>
           </div>
         {/each}
       </div>

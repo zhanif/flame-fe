@@ -20,7 +20,7 @@
     InvasionShopResetType,
   } from '$lib/api/endpoints';
   import ItemConfigSkeleton from '$lib/modules/invasion/items/ItemConfigSkeleton.svelte';
-  import { ITEM_CONFIG_SECTIONS, itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
+  import { itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
   import { EFFECT_DOMAIN_LABELS, EFFECT_TYPE_LABELS, familyLabel } from '$lib/modules/invasion/items/effect-labels';
   import { pageTone } from '$lib/nav';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
@@ -38,16 +38,17 @@
     guildId,
     isAdmin,
     meta,
+    section,
     onChanged,
   }: {
     guildId: string;
     isAdmin: boolean;
     meta: InvasionItemMeta | null;
+    section: ItemConfigSection;
     onChanged: (meta: InvasionItemMeta) => void;
   } = $props();
 
   type Kind = 'rarity' | 'affinity';
-  type Section = ItemConfigSection;
 
   const tone = pageTone();
 
@@ -77,10 +78,6 @@
     discord_disabled: draft.discord_disabled.trim() || null,
   });
 
-  // The open section is `?config=general|rarity|affinity|effect`, so a reload, Back and a link open the same one.
-  // `general` must never be the fallback, or picking it would drop the param and close the view in the Items tab.
-  const sectionParam = urlParam('config');
-  const active = $derived(sectionParam.value || 'general');
   // The open form is the row id while editing, or `new:<kind>` while adding.
   const metaParam = urlParam('meta');
 
@@ -201,10 +198,10 @@
   }
 
   // Moving to another section closes whatever was being edited.
-  let lastSection = untrack(() => sectionParam.value);
+  let lastSection = untrack(() => section);
   $effect(() => {
-    if (sectionParam.value !== lastSection) {
-      lastSection = sectionParam.value;
+    if (section !== lastSection) {
+      lastSection = section;
       if (mode) closeForm();
     }
   });
@@ -254,8 +251,8 @@
         channel_type: config.channel_type,
         channel_id: config.channel_id,
         active_tag_id: config.active_tag_id,
-        levelling_mode: config.levelling_mode,
-        level_roles: config.level_roles,
+        player_levelling_mode: config.player_levelling_mode,
+        player_level_roles: config.player_level_roles,
         participant_role_id: config.participant_role_id,
         freeze_transactions: config.freeze_transactions,
         alias_threshold: Number(threshold) || 0,
@@ -450,99 +447,81 @@
   <div class="mt-4">{@render emojiFields()}</div>
 {/snippet}
 
-<div class="grid items-start gap-3 lg:grid-cols-[17rem_1fr]">
-  <Card>
-    <nav class="space-y-1.5" aria-label="Item configuration">
-      {#each ITEM_CONFIG_SECTIONS as section (section.id)}
-        <button
-          type="button"
-          class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors {active === section.id
-            ? 'bg-zinc-800 text-zinc-100'
-            : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'}"
-          onclick={() => (sectionParam.value = section.id)}
-        >
-          <section.icon class="h-4 w-4 shrink-0 {active === section.id ? toneText[tone()] : ''}" />
-          {section.label}
-        </button>
-      {/each}
-    </nav>
-  </Card>
+<div>
+  {#if section === 'general'}
+    {#if !config}
+      <ItemConfigSkeleton section="general" {isAdmin} />
+    {:else}
+      <Card>
+        <SectionTitle icon={Settings2} title={itemConfigSection('general').label} />
 
-  <div>
-    {#if active === 'general'}
-      {#if !config}
-        <ItemConfigSkeleton section="general" {isAdmin} />
-      {:else}
-        <Card>
-          <SectionTitle icon={Settings2} title={itemConfigSection('general').label} />
-          <p class="mt-1 text-xs text-zinc-500">{itemConfigSection('general').description}</p>
-
-          <div class="mt-4">
-            <div class="divide-y divide-zinc-800/40">
-              <SettingRow
-                title="Name & Alias Similarity Threshold"
-                hint="How close a typed name must be to an item's name or alias, from 0 to 1. Higher forgives more typos, 0 matches exactly."
-              >
-                <div class="sm:flex sm:justify-end">
-                  <div class="w-32 sm:w-40">
-                    <Input
-                      bind:value={threshold}
-                      inputmode="decimal"
-                      maxlength={4}
-                      placeholder="0"
-                      aria-label="Name & Alias Similarity Threshold"
-                      oninput={restrictTo(onlyDecimal, value => (threshold = value))}
-                      disabled={!isAdmin}
-                    />
-                  </div>
+        <div class="mt-4">
+          <div class="divide-y divide-zinc-800/40">
+            <SettingRow
+              title="Name & Alias Similarity Threshold"
+              hint="How close a typed name must be to an item's name or alias, from 0 to 1. Higher forgives more typos, 0 matches exactly."
+              variant="caption"
+            >
+              <div class="sm:flex sm:justify-end">
+                <div class="w-32 sm:w-40">
+                  <Input
+                    bind:value={threshold}
+                    inputmode="decimal"
+                    maxlength={4}
+                    placeholder="0"
+                    aria-label="Name & Alias Similarity Threshold"
+                    oninput={restrictTo(onlyDecimal, value => (threshold = value))}
+                    disabled={!isAdmin}
+                  />
                 </div>
-              </SettingRow>
-            </div>
-            <div class="mt-5 flex justify-end">
-              <SaveButton saving={savingGeneral} disabled={!isAdmin || !generalDirty} onclick={saveGeneral} />
-            </div>
-          </div>
-        </Card>
-      {/if}
-    {:else if active === 'rarity'}
-      {#if !meta}
-        <ItemConfigSkeleton section="rarity" {isAdmin} />
-      {:else}
-        <Card>
-          <div class="flex items-start justify-between gap-2">
-            <SectionTitle icon={Layers} title={itemConfigSection('rarity').label} />
-            {#if isAdmin}
-              <Button
-                variant="soft"
-                size="icon"
-                onclick={() => (mode === 'new' && editKind === 'rarity' ? closeForm() : openRarityNew())}
-                aria-label="Add rarity"
-                title="Add rarity"
-              >
-                <Plus class="h-3.5 w-3.5" />
-              </Button>
-            {/if}
-          </div>
-          <p class="mt-1 text-xs text-zinc-500">{itemConfigSection('rarity').description}</p>
-
-          {#if mode === 'new' && editKind === 'rarity'}
-            <div class="mt-4" transition:slide={{ duration: 220, easing: cubicOut }}>
-              <div class="rounded-xl bg-zinc-800/20 p-3 ring-1 ring-zinc-800/60">
-                <SectionTitle icon={Plus} title="Add a rarity" class="mb-3" />
-                {@render rarityFields()}
-                {@render formActions('Add rarity', rName.trim().length > 0)}
               </div>
-            </div>
-          {/if}
+            </SettingRow>
+          </div>
+        </div>
 
-          <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)] space-y-2" hideHint={mode !== null && editKind === 'rarity'}>
-            {#if !rarities.length}
-              <p class="text-xs text-zinc-500">No rarities yet. Add one to organise items by tier.</p>
-            {:else}
+        <div class="mt-5 flex justify-end border-t border-zinc-800/40 pt-4">
+          <SaveButton saving={savingGeneral} disabled={!isAdmin || !generalDirty} onclick={saveGeneral} />
+        </div>
+      </Card>
+    {/if}
+  {:else if section === 'rarity'}
+    {#if !meta}
+      <ItemConfigSkeleton section="rarity" {isAdmin} />
+    {:else}
+      <Card>
+        <div class="flex items-start justify-between gap-2">
+          <SectionTitle icon={Layers} title={itemConfigSection('rarity').label} />
+          {#if isAdmin}
+            <Button
+              variant="soft"
+              size="icon"
+              onclick={() => (mode === 'new' && editKind === 'rarity' ? closeForm() : openRarityNew())}
+              aria-label="Add rarity"
+              title="Add rarity"
+            >
+              <Plus class="h-3.5 w-3.5" />
+            </Button>
+          {/if}
+        </div>
+        {#if mode === 'new' && editKind === 'rarity'}
+          <div class="mt-4" transition:slide={{ duration: 220, easing: cubicOut }}>
+            <div class="rounded-xl bg-zinc-800/20 p-3 ring-1 ring-zinc-800/60">
+              <SectionTitle icon={Plus} title="Add a rarity" class="mb-3" />
+              {@render rarityFields()}
+              {@render formActions('Add rarity', rName.trim().length > 0)}
+            </div>
+          </div>
+        {/if}
+
+        <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]" hideHint={mode !== null && editKind === 'rarity'}>
+          {#if !rarities.length}
+            <p class="text-xs text-zinc-500">No rarities yet. Add one to organise items by tier.</p>
+          {:else}
+            <div class="divide-y divide-zinc-800/40">
               {#each rarities as row (row.id)}
                 {@const stats = rarityDefaults(row)}
-                <div class="overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-zinc-800/60">
-                  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
+                <div>
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
                     <div class="flex min-w-0 items-center gap-2">
                       <span class="truncate text-sm font-medium text-zinc-200">{row.name}</span>
                       <Badge tone="neutral">Level {row.level}</Badge>
@@ -584,48 +563,49 @@
                   {/if}
                 </div>
               {/each}
-            {/if}
-          </ScrollPanel>
-        </Card>
-      {/if}
-    {:else if active === 'affinity'}
-      {#if !meta}
-        <ItemConfigSkeleton section="affinity" {isAdmin} />
-      {:else}
-        <Card>
-          <div class="flex items-start justify-between gap-2">
-            <SectionTitle icon={Flame} title={itemConfigSection('affinity').label} />
-            {#if isAdmin}
-              <Button
-                variant="soft"
-                size="icon"
-                onclick={() => (mode === 'new' && editKind === 'affinity' ? closeForm() : openAffinityNew())}
-                aria-label="Add element"
-                title="Add element"
-              >
-                <Plus class="h-3.5 w-3.5" />
-              </Button>
-            {/if}
-          </div>
-          <p class="mt-1 text-xs text-zinc-500">{itemConfigSection('affinity').description}</p>
-
-          {#if mode === 'new' && editKind === 'affinity'}
-            <div class="mt-4" transition:slide={{ duration: 220, easing: cubicOut }}>
-              <div class="rounded-xl bg-zinc-800/20 p-3 ring-1 ring-zinc-800/60">
-                <SectionTitle icon={Plus} title="Add an element" class="mb-3" />
-                {@render affinityFields()}
-                {@render formActions('Add element', aName.trim().length > 0)}
-              </div>
             </div>
           {/if}
+        </ScrollPanel>
+      </Card>
+    {/if}
+  {:else if section === 'affinity'}
+    {#if !meta}
+      <ItemConfigSkeleton section="affinity" {isAdmin} />
+    {:else}
+      <Card>
+        <div class="flex items-start justify-between gap-2">
+          <SectionTitle icon={Flame} title={itemConfigSection('affinity').label} />
+          {#if isAdmin}
+            <Button
+              variant="soft"
+              size="icon"
+              onclick={() => (mode === 'new' && editKind === 'affinity' ? closeForm() : openAffinityNew())}
+              aria-label="Add element"
+              title="Add element"
+            >
+              <Plus class="h-3.5 w-3.5" />
+            </Button>
+          {/if}
+        </div>
 
-          <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)] space-y-2" hideHint={mode !== null && editKind === 'affinity'}>
-            {#if !affinities.length}
-              <p class="text-xs text-zinc-500">No elements yet. Add one to attune items to.</p>
-            {:else}
+        {#if mode === 'new' && editKind === 'affinity'}
+          <div class="mt-4" transition:slide={{ duration: 220, easing: cubicOut }}>
+            <div class="rounded-xl bg-zinc-800/20 p-3 ring-1 ring-zinc-800/60">
+              <SectionTitle icon={Plus} title="Add an element" class="mb-3" />
+              {@render affinityFields()}
+              {@render formActions('Add element', aName.trim().length > 0)}
+            </div>
+          </div>
+        {/if}
+
+        <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]" hideHint={mode !== null && editKind === 'affinity'}>
+          {#if !affinities.length}
+            <p class="text-xs text-zinc-500">No elements yet. Add one to attune items to.</p>
+          {:else}
+            <div class="divide-y divide-zinc-800/40">
               {#each affinities as row (row.id)}
-                <div class="overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-zinc-800/60">
-                  <div class="flex items-center gap-3 px-3 py-2.5">
+                <div>
+                  <div class="flex items-center gap-3 px-1 py-3">
                     <div class="min-w-0 flex-1">
                       <p class="truncate text-sm font-medium text-zinc-200">{titleCase(row.name)}</p>
                       <p class="mt-0.5 truncate text-xs text-zinc-500">
@@ -661,53 +641,52 @@
                   {/if}
                 </div>
               {/each}
-            {/if}
-          </ScrollPanel>
-        </Card>
-      {/if}
-    {:else}
-      {#if !meta}
-        <ItemConfigSkeleton section="effect" {isAdmin} />
-      {:else}
-        <Card>
-          <SectionTitle icon={Sparkles} title={itemConfigSection('effect').label} />
-          <p class="mt-1 text-xs text-zinc-500">{itemConfigSection('effect').description}</p>
-
-          <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]">
-            {#if !effects.length}
-              <p class="text-xs text-zinc-500">No effects are defined.</p>
-            {:else}
-              <div class="overflow-hidden rounded-xl ring-1 ring-zinc-800/60">
-                <div class="grid gap-x-4 bg-zinc-800/30 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-                  <span class="{caps} text-zinc-400">Effect</span>
-                  <span class="{caps} text-zinc-400">Type</span>
-                  <span class="{caps} text-zinc-400">Domain</span>
-                </div>
-                <div class="divide-y divide-zinc-800/40">
-                  {#each effects as row (row.id)}
-                    <div class="grid items-center gap-x-4 gap-y-1 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-                      <div class="min-w-0">
-                        <p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
-                          {#if glyph(row.emoji)}<span>{glyph(row.emoji)}</span>{/if}<span class="truncate">{titleCase(row.name)}</span>
-                        </p>
-                        <p class="mt-0.5 truncate text-xs text-zinc-500">
-                          {row.description || 'No description'}
-                          {#if row.default_turns !== null}· {row.default_turns === 0 ? 'Permanent' : `${row.default_turns} turns`}{/if}
-                          {#if row.families.length}· {row.families.map(familyLabel).join(', ')}{/if}
-                        </p>
-                      </div>
-                      <div><Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge></div>
-                      <div><Badge tone="info">{EFFECT_DOMAIN_LABELS[row.domain]}</Badge></div>
-                    </div>
-                  {/each}
-                </div>
-              </div>
-            {/if}
-          </ScrollPanel>
-        </Card>
-      {/if}
+            </div>
+          {/if}
+        </ScrollPanel>
+      </Card>
     {/if}
-  </div>
+  {:else}
+    {#if !meta}
+      <ItemConfigSkeleton section="effect" {isAdmin} />
+    {:else}
+      <Card>
+        <SectionTitle icon={Sparkles} title={itemConfigSection('effect').label} />
+
+        <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]">
+          {#if !effects.length}
+            <p class="text-xs text-zinc-500">No effects are defined.</p>
+          {:else}
+            <div class="overflow-hidden rounded-xl ring-1 ring-zinc-800/60">
+              <div class="grid gap-x-4 bg-zinc-800/30 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
+                <span class="{caps} text-zinc-400">Effect</span>
+                <span class="{caps} text-zinc-400">Type</span>
+                <span class="{caps} text-zinc-400">Domain</span>
+              </div>
+              <div class="divide-y divide-zinc-800/40">
+                {#each effects as row (row.id)}
+                  <div class="grid items-center gap-x-4 gap-y-1 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
+                    <div class="min-w-0">
+                      <p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
+                        {#if glyph(row.emoji)}<span>{glyph(row.emoji)}</span>{/if}<span class="truncate">{titleCase(row.name)}</span>
+                      </p>
+                      <p class="mt-0.5 truncate text-xs text-zinc-500">
+                        {row.description || 'No description'}
+                        {#if row.default_turns !== null}· {row.default_turns === 0 ? 'Permanent' : `${row.default_turns} turns`}{/if}
+                        {#if row.families.length}· {row.families.map(familyLabel).join(', ')}{/if}
+                      </p>
+                    </div>
+                    <div><Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge></div>
+                    <div><Badge tone="info">{EFFECT_DOMAIN_LABELS[row.domain]}</Badge></div>
+                  </div>
+                {/each}
+              </div>
+            </div>
+          {/if}
+        </ScrollPanel>
+      </Card>
+    {/if}
+  {/if}
 </div>
 
 <ConfirmModal

@@ -17,7 +17,6 @@
   import Textarea from '$lib/components/Textarea.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import { api } from '$lib/api/endpoints';
-  import ItemConfig from '$lib/modules/invasion/items/ItemConfig.svelte';
   import { EFFECT_TYPE_LABELS } from '$lib/modules/invasion/items/effect-labels';
   import type {
     DiscordRole,
@@ -36,7 +35,6 @@
   import { urlNumber, urlParam } from '$lib/utils/url-param';
   import { pageTone } from '$lib/nav';
   import {
-    ArrowLeft,
     ChevronDown,
     ChevronUp,
     Coins,
@@ -46,7 +44,6 @@
     Pencil,
     Plus,
     Search,
-    Settings2,
     SlidersHorizontal,
     Swords,
     Trash2,
@@ -105,7 +102,6 @@
 
   const pageParam = urlNumber('page', 1);
   const limitParam = urlNumber('limit', 10);
-  const configParam = urlParam('config');
   // The inspected item (shown in the side panel) and the one being edited (its row expands).
   const inspectParam = urlParam('item');
   const editParam = urlParam('edit');
@@ -464,7 +460,6 @@
     const current = items;
     const known = defs;
     untrack(() => {
-      if (configParam.value) return;
       if (!known) return;
       if (wanted === 'new') {
         if (isAdmin && !adding) openCreate();
@@ -1402,227 +1397,201 @@
 {/snippet}
 
 <div class="space-y-5">
-  {#if configParam.value}
-    <div class="flex items-center justify-end gap-3">
-      <Button variant="secondary" onclick={() => (configParam.value = '')}>
-        <ArrowLeft class="h-3.5 w-3.5" />Back to list
-      </Button>
-    </div>
-    <ItemConfig {guildId} {isAdmin} meta={defs} onChanged={next => (defs = next)} />
-  {:else}
-    <div class="flex items-center justify-between gap-3">
-      {#if items === null}
-        <div class="h-3 w-16 rounded bg-zinc-800/40 animate-pulse"></div>
-      {:else}
-        <p class="text-xs text-zinc-500">
-          {#if filtering}{matched} of {total} {total === 1 ? 'item' : 'items'}{:else}{total} {total === 1 ? 'item' : 'items'}{/if}
-        </p>
+  <div class="flex items-center justify-between gap-3">
+    {#if items === null}
+      <div class="h-3 w-16 rounded bg-zinc-800/40 animate-pulse"></div>
+    {:else}
+      <p class="text-xs text-zinc-500">
+        {#if filtering}{matched} of {total} {total === 1 ? 'item' : 'items'}{:else}{total} {total === 1 ? 'item' : 'items'}{/if}
+      </p>
+    {/if}
+    <div class="flex items-center gap-2">
+      {#if !defs}
+        {#if isAdmin}<ControlSkeleton class="w-28" h="h-8" />{/if}
+      {:else if isAdmin}
+        <Button variant="primary" onclick={() => (adding ? closeForm() : openCreate())}>
+          <Plus class="h-3.5 w-3.5" />Add item
+        </Button>
       {/if}
-      <div class="flex items-center gap-2">
-        {#if !defs}
-          <ControlSkeleton class="w-28" h="h-8" />
-          {#if isAdmin}<ControlSkeleton class="w-28" h="h-8" />{/if}
-        {:else}
-          <Button
-            variant="secondary"
-            onclick={() => {
-              closeForm();
-              configParam.value = 'general';
-            }}
-          >
-            <Settings2 class="h-3.5 w-3.5" />Configure
-          </Button>
-          {#if isAdmin}
-            <Button variant="primary" onclick={() => (adding ? closeForm() : openCreate())}>
-              <Plus class="h-3.5 w-3.5" />Add item
-            </Button>
-          {/if}
-        {/if}
-      </div>
+    </div>
+  </div>
+
+  <div class="grid items-start gap-3 lg:grid-cols-[17rem_1fr]">
+    <div>
+      {#if items === null || !defs}
+        <Card>
+          <SectionTitle icon={SlidersHorizontal} title="Filter" />
+          <div class="mt-4 space-y-3">
+            <ControlSkeleton class="w-full" />
+            <ControlSkeleton class="w-full" />
+            <ControlSkeleton class="w-full" />
+          </div>
+        </Card>
+      {:else}
+        {@render sidePanel()}
+      {/if}
     </div>
 
-    <div class="grid items-start gap-3 lg:grid-cols-[17rem_1fr]">
-      <div>
-        {#if items === null || !defs}
+    <div class="min-w-0 space-y-5">
+      {#if adding && defs}
+        <div transition:slide={{ duration: 220, easing: cubicOut }}>
           <Card>
-            <SectionTitle icon={SlidersHorizontal} title="Filter" />
-            <div class="mt-4 space-y-3">
-              <ControlSkeleton class="w-full" />
-              <ControlSkeleton class="w-full" />
-              <ControlSkeleton class="w-full" />
-            </div>
+            {@render form()}
           </Card>
-        {:else}
-          {@render sidePanel()}
-        {/if}
-      </div>
+        </div>
+      {/if}
 
-      <div class="min-w-0 space-y-5">
-        {#if adding && defs}
-          <div transition:slide={{ duration: 220, easing: cubicOut }}>
-            <Card>
-              {@render form()}
-            </Card>
-          </div>
-        {/if}
-
-        {#if items === null}
-          <Card flush>
-            <TableSkeleton
-              columns={['w-16', 'flex-1', 'w-28', 'w-28', 'w-20', 'w-32', 'w-20', 'w-24', 'w-32']}
-              headings={['#', 'Name', 'Rarity', 'Type', 'Price', 'Element', 'Shop', 'Reward', '']}
-              kinds={['bar', 'text', 'pill', 'bar', 'bar', 'bar', 'pill', 'pill', 'actions']}
-              rows={4}
-              rowHeight="h-14"
-            />
-          </Card>
-        {:else if items.length === 0}
-          <EmptyState
-            kind="modules"
-            title="No items yet"
-            description="Add an item to build the shop, give it to players and use it in rounds."
+      {#if items === null}
+        <Card flush>
+          <TableSkeleton
+            columns={['w-16', 'flex-1', 'w-28', 'w-28', 'w-20', 'w-32', 'w-20', 'w-24', 'w-32']}
+            headings={['#', 'Name', 'Rarity', 'Type', 'Price', 'Element', 'Shop', 'Reward', '']}
+            kinds={['bar', 'text', 'pill', 'bar', 'bar', 'bar', 'pill', 'pill', 'actions']}
+            rows={4}
+            rowHeight="h-14"
           />
-        {:else if matched === 0}
-          <EmptyState
-            kind="search"
-            title="No items match"
-            description="No item has that name, rarity or price range. Clear the filters to see the whole catalog again."
-          />
-        {:else}
-          <Card flush>
-            <div class="overflow-x-auto">
-              <table class="w-full text-sm">
-                <thead>
-                  <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
-                    <th class="{th} w-16">#</th>
-                    <th class={th}>Name</th>
-                    <th class="{th} w-28">Rarity</th>
-                    <th class="{th} w-28">Type</th>
-                    <th class="{th} w-20">Price</th>
-                    <th class="{th} w-32">Element</th>
-                    <th class="{th} w-20">Shop</th>
-                    <th class="{th} w-24">Reward</th>
-                    <th class="{th} w-32"><span class="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-800/30">
-                  {#each paged as item, i (item.id)}
-                    {@const rarity = rarityOf(item.rarity_id)}
-                    {@const affinity = affinityOf(item.affinity_id)}
-                    {@const itemCompareTone = compareTone(item.id)}
-                    {@const full = Boolean(inspected) && comparedIds.length >= MAX_COMPARE - 1}
-                    <tr class="transition-colors {inspectParam.value === item.id ? 'bg-zinc-800/40' : 'hover:bg-zinc-800/30'}">
-                      <td class="{cell} text-zinc-500">{(page - 1) * limit + i + 1}</td>
-                      <td class="{cell} text-zinc-200">
-                        <button
-                          type="button"
-                          class="block w-full text-left"
-                          onclick={() => toggleInspect(item)}
-                          aria-label="Inspect {item.name}"
-                          title="Inspect"
+        </Card>
+      {:else if items.length === 0}
+        <EmptyState
+          kind="modules"
+          title="No items yet"
+          description="Add an item to build the shop, give it to players and use it in rounds."
+        />
+      {:else if matched === 0}
+        <EmptyState
+          kind="search"
+          title="No items match"
+          description="No item has that name, rarity or price range. Clear the filters to see the whole catalog again."
+        />
+      {:else}
+        <Card flush>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
+                  <th class="{th} w-16">#</th>
+                  <th class={th}>Name</th>
+                  <th class="{th} w-28">Rarity</th>
+                  <th class="{th} w-28">Type</th>
+                  <th class="{th} w-20">Price</th>
+                  <th class="{th} w-32">Element</th>
+                  <th class="{th} w-20">Shop</th>
+                  <th class="{th} w-24">Reward</th>
+                  <th class="{th} w-32"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-zinc-800/30">
+                {#each paged as item, i (item.id)}
+                  {@const rarity = rarityOf(item.rarity_id)}
+                  {@const affinity = affinityOf(item.affinity_id)}
+                  {@const itemCompareTone = compareTone(item.id)}
+                  {@const full = Boolean(inspected) && comparedIds.length >= MAX_COMPARE - 1}
+                  <tr class="transition-colors {inspectParam.value === item.id ? 'bg-zinc-800/40' : 'hover:bg-zinc-800/30'}">
+                    <td class="{cell} text-zinc-500">{(page - 1) * limit + i + 1}</td>
+                    <td class="{cell} text-zinc-200">
+                      <button
+                        type="button"
+                        class="block w-full text-left"
+                        onclick={() => toggleInspect(item)}
+                        aria-label="Inspect {item.name}"
+                        title="Inspect"
+                      >
+                        <span class="flex items-center gap-2 truncate">
+                          {#if glyph(rarity?.emoji)}<span class="shrink-0">{glyph(rarity?.emoji)}</span>{/if}
+                          <span class="truncate">{item.name}</span>
+                        </span>
+                        <span class="block truncate text-xs text-zinc-500">{item.aliases.length ? item.aliases.join(', ') : item.key}</span>
+                      </button>
+                    </td>
+                    <td class={cell}
+                      >{#if rarity}<Badge tone={rarityTone(rarity.id)}>{rarity.name}</Badge>{:else}-{/if}</td
+                    >
+                    <td class="{cell} text-zinc-300">{TYPE_LABELS[item.type]}</td>
+                    <td class="{cell} text-zinc-300">{item.price}</td>
+                    <td class="{cell} text-zinc-300">
+                      {#if affinity}
+                        <span class="inline-flex items-center gap-1.5">
+                          {#if glyph(affinity.emoji)}<span>{glyph(affinity.emoji)}</span>{/if}{affinity.name}
+                        </span>
+                      {:else}-{/if}
+                    </td>
+                    <td class={cell}
+                      >{#if item.is_purchasable}<Badge tone="info">For sale</Badge>{:else if item.is_starter}<Badge tone="brand"
+                          >Starter</Badge
+                        >{:else}-{/if}</td
+                    >
+                    <td class={cell}
+                      >{#if item.is_rewardable}<Badge tone="accent">Reward</Badge>{:else}-{/if}</td
+                    >
+                    <td class="{cell} text-right">
+                      <div class="flex justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={!itemCompareTone && full}
+                          onclick={() => toggleCompare(item)}
+                          aria-label="Compare {item.name}"
+                          title={inspectParam.value === item.id
+                            ? 'Cancel inspection'
+                            : itemCompareTone
+                              ? 'Remove from comparison'
+                              : full
+                                ? `Compare up to ${MAX_COMPARE} items`
+                                : 'Compare with this item'}
                         >
-                          <span class="flex items-center gap-2 truncate">
-                            {#if glyph(rarity?.emoji)}<span class="shrink-0">{glyph(rarity?.emoji)}</span>{/if}
-                            <span class="truncate">{item.name}</span>
-                          </span>
-                          <span class="block truncate text-xs text-zinc-500"
-                            >{item.aliases.length ? item.aliases.join(', ') : item.key}</span
-                          >
-                        </button>
-                      </td>
-                      <td class={cell}
-                        >{#if rarity}<Badge tone={rarityTone(rarity.id)}>{rarity.name}</Badge>{:else}-{/if}</td
-                      >
-                      <td class="{cell} text-zinc-300">{TYPE_LABELS[item.type]}</td>
-                      <td class="{cell} text-zinc-300">{item.price}</td>
-                      <td class="{cell} text-zinc-300">
-                        {#if affinity}
-                          <span class="inline-flex items-center gap-1.5">
-                            {#if glyph(affinity.emoji)}<span>{glyph(affinity.emoji)}</span>{/if}{affinity.name}
-                          </span>
-                        {:else}-{/if}
-                      </td>
-                      <td class={cell}
-                        >{#if item.is_purchasable}<Badge tone="info">For sale</Badge>{:else if item.is_starter}<Badge tone="brand"
-                            >Starter</Badge
-                          >{:else}-{/if}</td
-                      >
-                      <td class={cell}
-                        >{#if item.is_rewardable}<Badge tone="accent">Reward</Badge>{:else}-{/if}</td
-                      >
-                      <td class="{cell} text-right">
-                        <div class="flex justify-end gap-1">
+                          <GitCompareArrows class="h-3.5 w-3.5 {itemCompareTone ? toneText[itemCompareTone] : ''}" />
+                        </Button>
+                        {#if isAdmin}
                           <Button
                             variant="ghost"
                             size="icon"
-                            disabled={!itemCompareTone && full}
-                            onclick={() => toggleCompare(item)}
-                            aria-label="Compare {item.name}"
-                            title={inspectParam.value === item.id
-                              ? 'Cancel inspection'
-                              : itemCompareTone
-                                ? 'Remove from comparison'
-                                : full
-                                  ? `Compare up to ${MAX_COMPARE} items`
-                                  : 'Compare with this item'}
+                            onclick={() => toggle(item)}
+                            aria-label={editingId === item.id ? `Close ${item.name}` : `Edit ${item.name}`}
+                            title={editingId === item.id ? 'Close' : 'Edit'}
                           >
-                            <GitCompareArrows class="h-3.5 w-3.5 {itemCompareTone ? toneText[itemCompareTone] : ''}" />
+                            <Pencil class="h-3.5 w-3.5" />
                           </Button>
-                          {#if isAdmin}
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onclick={() => toggle(item)}
-                              aria-label={editingId === item.id ? `Close ${item.name}` : `Edit ${item.name}`}
-                              title={editingId === item.id ? 'Close' : 'Edit'}
-                            >
-                              <Pencil class="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onclick={() => (removeTarget = item)}
-                              aria-label="Remove {item.name}"
-                              title="Remove"
-                            >
-                              <Trash2 class="h-3.5 w-3.5" />
-                            </Button>
-                          {/if}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onclick={() => (removeTarget = item)}
+                            aria-label="Remove {item.name}"
+                            title="Remove"
+                          >
+                            <Trash2 class="h-3.5 w-3.5" />
+                          </Button>
+                        {/if}
+                      </div>
+                    </td>
+                  </tr>
+                  {#if isAdmin && editingId === item.id}
+                    <tr>
+                      <td colspan="9" class="p-0">
+                        <div class="border-t border-zinc-800/40 bg-zinc-800/10 p-5" transition:slide={{ duration: 220, easing: cubicOut }}>
+                          {@render form()}
                         </div>
                       </td>
                     </tr>
-                    {#if isAdmin && editingId === item.id}
-                      <tr>
-                        <td colspan="9" class="p-0">
-                          <div
-                            class="border-t border-zinc-800/40 bg-zinc-800/10 p-5"
-                            transition:slide={{ duration: 220, easing: cubicOut }}
-                          >
-                            {@render form()}
-                          </div>
-                        </td>
-                      </tr>
-                    {/if}
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+                  {/if}
+                {/each}
+              </tbody>
+            </table>
+          </div>
 
-            <Pagination
-              {page}
-              {limit}
-              total={matched}
-              onPage={next => (pageParam.value = next)}
-              onLimit={next => {
-                limitParam.value = next;
-                pageParam.value = 1;
-              }}
-            />
-          </Card>
-        {/if}
-      </div>
+          <Pagination
+            {page}
+            {limit}
+            total={matched}
+            onPage={next => (pageParam.value = next)}
+            onLimit={next => {
+              limitParam.value = next;
+              pageParam.value = 1;
+            }}
+          />
+        </Card>
+      {/if}
     </div>
-  {/if}
+  </div>
 </div>
 
 <ConfirmModal
