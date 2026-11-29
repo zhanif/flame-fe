@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
@@ -14,14 +14,17 @@
   import type {
     InvasionAffinity,
     InvasionConfig,
+    InvasionEffectDomain,
+    InvasionEffectTarget,
     InvasionEmoji,
+    InvasionItemEffect,
     InvasionItemMeta,
     InvasionRarity,
     InvasionShopResetType,
   } from '$lib/api/endpoints';
   import ItemConfigSkeleton from '$lib/modules/invasion/items/ItemConfigSkeleton.svelte';
   import { itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
-  import { EFFECT_DOMAIN_LABELS, EFFECT_TYPE_LABELS, familyLabel } from '$lib/modules/invasion/items/effect-labels';
+  import { EFFECT_DOMAIN_LABELS, EFFECT_TYPE_LABELS } from '$lib/modules/invasion/items/effect-labels';
   import { pageTone } from '$lib/nav';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
@@ -89,6 +92,50 @@
     ),
   );
   const effects = $derived(meta?.effects ?? []);
+
+  type BadgeTone =
+    | 'success'
+    | 'warning'
+    | 'danger'
+    | 'neutral'
+    | 'brand'
+    | 'info'
+    | 'accent'
+    | 'sky'
+    | 'violet'
+    | 'emerald'
+    | 'amber'
+    | 'fuchsia'
+    | 'cyan'
+    | 'lime'
+    | 'green'
+    | 'rose'
+    | 'red'
+    | 'orange'
+    | 'teal'
+    | 'blue';
+  const DOMAIN_TONES: Record<InvasionEffectDomain, BadgeTone> = {
+    defensive: 'sky',
+    offensive: 'danger',
+    perception: 'violet',
+    amplifier: 'emerald',
+    debilitator: 'amber',
+    control: 'fuchsia',
+    cleanser: 'cyan',
+    denial: 'rose',
+    immunity: 'lime',
+    revival: 'green',
+    decisive: 'brand',
+  };
+  const SHORT_TARGET_LABELS: Record<InvasionEffectTarget, string> = { single: 'Single', aoe: 'AoE', all: 'All' };
+  const valueLabel = (effect: InvasionItemEffect) =>
+    effect.default_value_type === 'percent'
+      ? `${effect.default_value}%`
+      : effect.default_value_type === 'multiplier'
+        ? `${effect.default_value}×`
+        : String(effect.default_value);
+  const turnsLabel = (turns: number | null) =>
+    turns === null ? 'Instant' : turns === 0 ? 'Permanent' : `${turns} ${turns === 1 ? 'turn' : 'turns'}`;
   const baseChips = $derived(
     affinities
       .filter(affinity => affinity.id !== editId && affinity.composite.length === 0)
@@ -225,7 +272,7 @@
         const kind = wanted.slice(4) as Kind;
         if (isAdmin && !(mode === 'new' && editKind === kind)) {
           if (kind === 'rarity') openRarityNew();
-          else openAffinityNew();
+          else if (kind === 'affinity') openAffinityNew();
         }
         return;
       }
@@ -284,7 +331,7 @@
         if (editId) await api.invasion.updateRarity(guildId, editId, input);
         else await api.invasion.createRarity(guildId, input);
         toast('success', editId ? 'Rarity saved' : 'Rarity added');
-      } else {
+      } else if (editKind === 'affinity') {
         const input = { name: aName.trim(), composite: aComposite, emoji: draftToEmoji(emoji) };
         if (editId) await api.invasion.updateAffinity(guildId, editId, input);
         else await api.invasion.createAffinity(guildId, input);
@@ -459,7 +506,7 @@
           <div class="divide-y divide-zinc-800/40">
             <SettingRow
               title="Name & Alias Similarity Threshold"
-              hint="How close a typed name must be to an item's name or alias, from 0 to 1. Higher forgives more typos, 0 matches exactly."
+              hint="How close a typed name must be to an item's name or alias, from 0 to 1. The default is 0.6, which forgives small typos; 0 matches exactly."
               variant="caption"
             >
               <div class="sm:flex sm:justify-end">
@@ -468,7 +515,7 @@
                     bind:value={threshold}
                     inputmode="decimal"
                     maxlength={4}
-                    placeholder="0"
+                    placeholder="0.6"
                     aria-label="Name & Alias Similarity Threshold"
                     oninput={restrictTo(onlyDecimal, value => (threshold = value))}
                     disabled={!isAdmin}
@@ -651,38 +698,55 @@
       <ItemConfigSkeleton section="effect" {isAdmin} />
     {:else}
       <Card>
-        <SectionTitle icon={Sparkles} title={itemConfigSection('effect').label} />
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <SectionTitle icon={Sparkles} title={itemConfigSection('effect').label} />
+              <span class="rounded-md bg-zinc-800/70 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 ring-1 ring-zinc-700/60">
+                {effects.length}
+              </span>
+            </div>
+            <p class="mt-1 text-xs text-zinc-500">
+              Built into the module and shared by every server, so a change reaches all of them. An item still decides its own numbers.
+            </p>
+          </div>
+        </div>
 
         <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]">
-          {#if !effects.length}
-            <p class="text-xs text-zinc-500">No effects are defined.</p>
-          {:else}
-            <div class="overflow-hidden rounded-xl ring-1 ring-zinc-800/60">
-              <div class="grid gap-x-4 bg-zinc-800/30 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-                <span class="{caps} text-zinc-400">Effect</span>
-                <span class="{caps} text-zinc-400">Type</span>
-                <span class="{caps} text-zinc-400">Domain</span>
+          <div class="divide-y divide-zinc-800/40">
+            {#each effects as row (row.key)}
+              <div class="flex flex-wrap items-center gap-x-5 gap-y-2 px-1 py-3">
+                <div class="min-w-0 flex-1">
+                  <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-zinc-200">
+                    {#if glyph(row.emoji)}<span>{glyph(row.emoji)}</span>{/if}
+                    <span class="truncate">{titleCase(row.name)}</span>
+                    <Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge>
+                    <Badge tone={DOMAIN_TONES[row.domain]}>{EFFECT_DOMAIN_LABELS[row.domain]}</Badge>
+                    {#if !row.default_is_cleansable}<Badge tone="warning">Uncleanseable</Badge>{/if}
+                  </p>
+                  <p class="mt-0.5 truncate text-xs text-zinc-500">{row.description || 'No description'}</p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  <span><span class="text-zinc-500">Value</span> <span class="ml-1 text-zinc-200">{valueLabel(row)}</span></span>
+                  <span
+                    ><span class="text-zinc-500">Duration</span>
+                    <span class="ml-1 text-zinc-200">{turnsLabel(row.default_turns)}</span></span
+                  >
+                  <span>
+                    <span class="text-zinc-500">Reach</span>
+                    <span class="ml-1 text-zinc-200">
+                      {SHORT_TARGET_LABELS[row.default_target]} ·
+                      <span class={row.default_is_hostile ? 'text-red-400' : 'text-emerald-400'}>
+                        {row.default_is_hostile ? 'Hostile' : 'Friendly'}
+                      </span>
+                    </span>
+                  </span>
+                  <span><span class="text-zinc-500">Chance</span> <span class="ml-1 text-zinc-200">{row.default_chance}%</span></span>
+                </div>
               </div>
-              <div class="divide-y divide-zinc-800/40">
-                {#each effects as row (row.id)}
-                  <div class="grid items-center gap-x-4 gap-y-1 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-                    <div class="min-w-0">
-                      <p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
-                        {#if glyph(row.emoji)}<span>{glyph(row.emoji)}</span>{/if}<span class="truncate">{titleCase(row.name)}</span>
-                      </p>
-                      <p class="mt-0.5 truncate text-xs text-zinc-500">
-                        {row.description || 'No description'}
-                        {#if row.default_turns !== null}· {row.default_turns === 0 ? 'Permanent' : `${row.default_turns} turns`}{/if}
-                        {#if row.families.length}· {row.families.map(familyLabel).join(', ')}{/if}
-                      </p>
-                    </div>
-                    <div><Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge></div>
-                    <div><Badge tone="info">{EFFECT_DOMAIN_LABELS[row.domain]}</Badge></div>
-                  </div>
-                {/each}
-              </div>
-            </div>
-          {/if}
+            {/each}
+          </div>
         </ScrollPanel>
       </Card>
     {/if}
@@ -698,5 +762,5 @@
   onConfirm={remove}
   onClose={() => (removeTarget = null)}
 >
-  It disappears from the item editor. One still used by an item or another element cannot be removed until those are changed.
+  It disappears from the item editor. One that is still in use cannot be removed until it is no longer used.
 </ConfirmModal>

@@ -17,11 +17,15 @@
   import Textarea from '$lib/components/Textarea.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
   import { api } from '$lib/api/endpoints';
-  import { EFFECT_TYPE_LABELS } from '$lib/modules/invasion/items/effect-labels';
+  import {
+    EFFECT_TARGET_LABELS,
+    EFFECT_TYPE_LABELS,
+    EFFECT_VALUE_TYPE_LABELS,
+    labelOptions,
+  } from '$lib/modules/invasion/items/effect-labels';
   import type {
     DiscordRole,
     InvasionEffectTarget,
-    InvasionEffectTargeting,
     InvasionEffectValueType,
     InvasionItem,
     InvasionItemInput,
@@ -32,7 +36,7 @@
   } from '$lib/api/endpoints';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
-  import { caps, control, label, td, th, tile, toneText, type Tone } from '$lib/ui';
+  import { control, label, td, th, tile, toneText, type Tone } from '$lib/ui';
   import { titleCase } from '$lib/utils/string';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
   import { pageTone } from '$lib/nav';
@@ -80,20 +84,8 @@
     material: 'Material',
   };
   const TYPE_OPTIONS = (Object.keys(TYPE_LABELS) as InvasionItemType[]).map(value => ({ value, label: TYPE_LABELS[value] }));
-  const VALUE_TYPES: { value: InvasionEffectValueType; label: string }[] = [
-    { value: 'number', label: 'Number' },
-    { value: 'percent', label: 'Percent' },
-    { value: 'multiplier', label: 'Multiplier' },
-  ];
-  const TARGET_OPTIONS: { value: InvasionEffectTarget; label: string }[] = [
-    { value: 'single', label: 'Single target' },
-    { value: 'aoe', label: 'Area (AoE)' },
-    { value: 'all', label: 'All targets' },
-  ];
-  const TARGETING_OPTIONS: { value: InvasionEffectTargeting; label: string }[] = [
-    { value: 'hostile', label: 'Hostile' },
-    { value: 'friendly', label: 'Friendly' },
-  ];
+  const VALUE_TYPES = labelOptions(EFFECT_VALUE_TYPE_LABELS);
+  const TARGET_OPTIONS = labelOptions(EFFECT_TARGET_LABELS);
   const RESET_OPTIONS = [
     { value: 'daily', label: 'Daily' },
     { value: 'weekly', label: 'Weekly' },
@@ -163,7 +155,7 @@
     lasting_turns: string;
     target: InvasionEffectTarget;
     chance: string;
-    targeting: InvasionEffectTargeting;
+    is_hostile: boolean;
   }[] = $state([]);
   let requirementTree: ReqNode[] = $state([]);
   let purchasable = $state(false);
@@ -559,7 +551,7 @@
       lasting_turns: String(effect.lasting_turns ?? 1),
       target: effect.target,
       chance: String(effect.chance ?? 100),
-      targeting: effect.targeting,
+      is_hostile: effect.is_hostile,
     }));
     requirementTree = fromStored(item.requirements);
     purchasable = item.is_purchasable;
@@ -604,18 +596,19 @@
   function addEffect() {
     const first = defs?.effects[0];
     if (!first) return;
-    effects = [
-      ...effects,
-      {
-        key: first.key,
-        value: String(first.default_value),
-        value_type: first.default_value_type,
-        lasting_turns: String(first.default_turns ?? 1),
-        target: 'single',
-        chance: '100',
-        targeting: 'hostile',
-      },
-    ];
+    effects = [...effects, effectDraft(first)];
+  }
+
+  function effectDraft(definition: InvasionItemMeta['effects'][number]) {
+    return {
+      key: definition.key,
+      value: String(definition.default_value),
+      value_type: definition.default_value_type,
+      lasting_turns: String(definition.default_turns ?? 1),
+      target: definition.default_target,
+      chance: String(definition.default_chance),
+      is_hostile: definition.default_is_hostile,
+    };
   }
 
   // Reordering changes the order the effects land in, so up/down swap the two neighbours.
@@ -745,7 +738,7 @@
         lasting_turns: effect.lasting_turns === '' ? 1 : Number(effect.lasting_turns),
         target: effect.target,
         chance: effect.chance === '' ? 100 : Number(effect.chance),
-        targeting: effect.targeting,
+        is_hostile: effect.is_hostile,
       })),
     requirements: starter ? [] : toStored(requirementTree),
     is_purchasable: purchasable,
@@ -1007,23 +1000,12 @@
             </Button>
           </div>
 
-          <div class="mt-2 overflow-hidden rounded-xl ring-1 ring-zinc-800/60">
-            {#if effects.length}
-              <div
-                class="hidden gap-3 bg-zinc-800/30 px-4 py-2 sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
-                <span class="{caps} text-zinc-400">Name</span>
-                <span class="{caps} text-zinc-400">Type</span>
-                <span class="{caps} text-zinc-400">Value</span>
-                <span class="{caps} text-zinc-400">Turns</span>
-                <span></span>
-              </div>
-            {/if}
-            <div class="divide-y divide-zinc-800/40">
-              {#each effects as effect, i (i)}
-                {@const definition = effectOf(effect.key)}
-                <div class="grid items-start gap-3 px-4 py-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
-                  <div class="min-w-0">
+          <div class="mt-2 space-y-2.5">
+            {#each effects as effect, i (i)}
+              {@const definition = effectOf(effect.key)}
+              <div class="rounded-xl bg-zinc-800/20 ring-1 ring-zinc-800/60">
+                <div class="flex items-start gap-2 p-3">
+                  <div class="min-w-0 flex-1">
                     <Combobox
                       bind:value={effect.key}
                       options={effectOptions}
@@ -1033,13 +1015,17 @@
                       onchange={() => {
                         const next = effectOf(effect.key);
                         if (next) {
-                          effect.value = String(next.default_value);
-                          effect.value_type = next.default_value_type;
-                          effect.lasting_turns = String(next.default_turns ?? 1);
+                          const draft = effectDraft(next);
+                          effect.value = draft.value;
+                          effect.value_type = draft.value_type;
+                          effect.lasting_turns = draft.lasting_turns;
+                          effect.target = draft.target;
+                          effect.chance = draft.chance;
+                          effect.is_hostile = draft.is_hostile;
                         }
                       }}
                     />
-                    <div class="mt-1 flex items-center gap-2 text-xs text-zinc-500">
+                    <div class="mt-1 flex min-w-0 items-center gap-2 text-xs text-zinc-500">
                       {#if definition}
                         <Badge tone="neutral">{EFFECT_TYPE_LABELS[definition.type]}</Badge>
                         <span class="truncate" title={definition.description ?? ''}>{definition.description || 'No description'}</span>
@@ -1048,28 +1034,7 @@
                       {/if}
                     </div>
                   </div>
-                  <Select bind:value={effect.value_type} options={VALUE_TYPES} label="Value type" empty={false} class="w-full" />
-                  <Input
-                    bind:value={effect.value}
-                    inputmode="decimal"
-                    maxlength={8}
-                    aria-label="Effect value"
-                    oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
-                  />
-                  <div class="min-w-0">
-                    <Input
-                      bind:value={effect.lasting_turns}
-                      inputmode="numeric"
-                      maxlength={3}
-                      aria-label="Lasting turns"
-                      title="0 keeps the effect forever; 1 applies on the turn it is used"
-                      oninput={restrictTo(onlyDigits, v => (effect.lasting_turns = v))}
-                    />
-                    {#if Number(effect.lasting_turns) === 0}
-                      <p class="mt-1 text-xs text-zinc-500">Permanent</p>
-                    {/if}
-                  </div>
-                  <div class="flex shrink-0 items-center">
+                  <div class="flex shrink-0 items-center gap-0.5">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -1100,26 +1065,66 @@
                       <Trash2 class="h-3.5 w-3.5" />
                     </Button>
                   </div>
-                  <div class="grid gap-3 sm:col-span-5 sm:grid-cols-3">
+                </div>
+
+                <div class="grid gap-3 border-t border-zinc-800/50 px-3 py-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div>
+                    <span class={label}>Value type</span>
+                    <Select bind:value={effect.value_type} options={VALUE_TYPES} label="Value type" empty={false} class="w-full" />
+                  </div>
+                  <div>
+                    <span class={label}>Value</span>
+                    <Input
+                      bind:value={effect.value}
+                      inputmode="decimal"
+                      maxlength={8}
+                      aria-label="Effect value"
+                      oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
+                    />
+                  </div>
+                  <div>
+                    <span class={label}>Turns</span>
+                    <Input
+                      bind:value={effect.lasting_turns}
+                      inputmode="numeric"
+                      maxlength={3}
+                      aria-label="Lasting turns"
+                      title="0 keeps the effect forever; 1 applies on the turn it is used"
+                      oninput={restrictTo(onlyDigits, v => (effect.lasting_turns = v))}
+                    />
+                    {#if Number(effect.lasting_turns) === 0}
+                      <p class="mt-1 text-xs text-zinc-500">Permanent</p>
+                    {/if}
+                  </div>
+                  <div>
+                    <span class={label}>Target</span>
                     <Select bind:value={effect.target} options={TARGET_OPTIONS} label="Target" empty={false} class="w-full" />
-                    <div>
-                      <span class={label}>Chance</span>
-                      <Input
-                        bind:value={effect.chance}
-                        inputmode="numeric"
-                        maxlength={3}
-                        aria-label="Effect chance"
-                        title="Percent chance the effect lands once the item hits"
-                        oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
-                      />
+                  </div>
+                  <div>
+                    <span class={label}>Hostile</span>
+                    <div class="mt-1.5 flex items-center gap-2">
+                      <Toggle on={effect.is_hostile} label="Hostile" onclick={() => (effect.is_hostile = !effect.is_hostile)} />
+                      <span class="text-xs text-zinc-500">{effect.is_hostile ? 'Enemy' : 'Ally'}</span>
                     </div>
-                    <Select bind:value={effect.targeting} options={TARGETING_OPTIONS} label="Targeting" empty={false} class="w-full" />
+                  </div>
+                  <div>
+                    <span class={label}>Chance (%)</span>
+                    <Input
+                      bind:value={effect.chance}
+                      inputmode="numeric"
+                      maxlength={3}
+                      aria-label="Effect chance"
+                      title="Percent chance the effect lands once the item hits"
+                      oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
+                    />
                   </div>
                 </div>
-              {/each}
-            </div>
+              </div>
+            {/each}
             {#if !effects.length}
-              <p class="px-4 py-8 text-xs text-zinc-500">No effects yet. Add one to give this item its power.</p>
+              <p class="rounded-xl px-4 py-8 text-center text-xs text-zinc-500 ring-1 ring-zinc-800/60">
+                No effects yet. Add one to give this item its power.
+              </p>
             {/if}
           </div>
         </div>

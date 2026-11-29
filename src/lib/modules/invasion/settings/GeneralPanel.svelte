@@ -83,6 +83,7 @@
         participant_role_id: participant || null,
         freeze_transactions: freeze,
         alias_threshold: config.alias_threshold,
+        punish_chance: config.punish_chance,
       });
       onSaved(next);
       toast(

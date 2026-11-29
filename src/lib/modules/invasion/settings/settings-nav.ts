@@ -1,10 +1,11 @@
-import { Coins, Gauge, Server } from '@lucide/svelte';
+import { Coins, Gauge, Server, Swords } from '@lucide/svelte';
 import type { Component } from 'svelte';
 import { ITEM_CONFIG_SECTIONS, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
 
 /** The sections of the Invasion settings, after which the left column is built and which one the address
  *  (`?section=...`) opens. The item sections carry the `items-` prefix so they cannot collide with it. */
-export type SettingsSection = 'general' | 'items-general' | 'items-rarity' | 'items-affinity' | 'items-effect' | 'players' | 'ownership';
+export type SettingsSection =
+  'general' | 'items-general' | 'items-rarity' | 'items-affinity' | 'items-effect' | 'players' | 'combat' | 'ownership';
 
 export interface SettingsNavItem {
   id: SettingsSection;
@@ -31,6 +32,7 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
     label: 'Players',
     items: [
       { id: 'players', label: 'Levelling', icon: Gauge },
+      { id: 'combat', label: 'Combat', icon: Swords },
       { id: 'ownership', label: 'Ownership', icon: Coins },
     ],
   },

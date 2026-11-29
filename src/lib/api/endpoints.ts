@@ -794,6 +794,7 @@ export interface InvasionConfig {
   freeze_transactions: boolean;
   starting_coins: number;
   alias_threshold: number;
+  punish_chance: number;
   warnings: string[];
 }
 
@@ -818,7 +819,6 @@ export type InvasionEffectDomain =
   | 'revival'
   | 'decisive';
 export type InvasionEffectStacking = 'separate' | 'refresh' | 'replace' | 'increase' | 'increase_entity_reset' | 'none';
-export type InvasionEffectFamily = 'proc_chance' | 'turn_chance' | 'cleansable';
 export type InvasionEffectValueType = 'number' | 'percent' | 'multiplier';
 export type InvasionItemType = 'consumable' | 'technique' | 'tool' | 'material';
 export type InvasionShopResetType = 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -857,25 +857,26 @@ export interface InvasionRarity {
 }
 
 export type InvasionEffectTarget = 'single' | 'aoe' | 'all';
-export type InvasionEffectTargeting = 'hostile' | 'friendly';
 
+/** An effect definition. It is a code constant shared by every guild, not guild data: read-only here. */
 export interface InvasionItemEffect {
-  id: string;
   key: string;
-  guild_id: string;
   name: string;
   description: string | null;
   emoji: InvasionEmoji;
   type: InvasionEffectType;
-  families: InvasionEffectFamily[];
+  /** Whether a cleanse removes this effect. */
+  default_is_cleansable: boolean;
   domain: InvasionEffectDomain;
   stacking_type: InvasionEffectStacking;
-  rarity_id: string | null;
   default_turns: number | null;
   default_value: number;
   default_value_type: InvasionEffectValueType;
-  created_at: string;
-  updated_at: string;
+  /** What a new item reference starts with. */
+  default_target: InvasionEffectTarget;
+  /** Whether a new item reference aims at an enemy. */
+  default_is_hostile: boolean;
+  default_chance: number;
 }
 
 export interface InvasionItemEffectRef {
@@ -887,7 +888,8 @@ export interface InvasionItemEffectRef {
   target: InvasionEffectTarget;
   /** Percent chance (0-100) the effect lands once the item hits. */
   chance: number;
-  targeting: InvasionEffectTargeting;
+  /** Whether this effect aims at an enemy. */
+  is_hostile: boolean;
 }
 
 export interface InvasionItem {
@@ -963,20 +965,6 @@ export interface InvasionAffinityInput {
   name: string;
   composite?: string[];
   emoji?: Partial<InvasionEmoji>;
-}
-
-export interface InvasionItemEffectInput {
-  name: string;
-  description?: string | null;
-  emoji?: Partial<InvasionEmoji>;
-  type: InvasionEffectType;
-  families?: InvasionEffectFamily[];
-  domain: InvasionEffectDomain;
-  stacking_type: InvasionEffectStacking;
-  rarity_id?: string | null;
-  default_turns?: number | null;
-  default_value?: number;
-  default_value_type?: InvasionEffectValueType;
 }
 
 export interface AuditFilters {
@@ -1251,12 +1239,6 @@ export const api = {
       apiCall<InvasionAffinity>(`/guilds/${guildId}/m/invasion/items/meta/affinities/${id}`, 'PUT', input),
     removeAffinity: (guildId: string, id: string) =>
       apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/items/meta/affinities/${id}`, 'DELETE'),
-    createEffect: (guildId: string, input: InvasionItemEffectInput) =>
-      apiCall<InvasionItemEffect>(`/guilds/${guildId}/m/invasion/items/meta/effects`, 'POST', input),
-    updateEffect: (guildId: string, id: string, input: InvasionItemEffectInput) =>
-      apiCall<InvasionItemEffect>(`/guilds/${guildId}/m/invasion/items/meta/effects/${id}`, 'PUT', input),
-    removeEffect: (guildId: string, id: string) =>
-      apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/items/meta/effects/${id}`, 'DELETE'),
   },
   bingo: {
     config: (guildId: string) => apiCall<BingoConfig>(`/guilds/${guildId}/m/bingo/config`),

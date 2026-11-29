@@ -43,6 +43,7 @@
         freeze_transactions: config.freeze_transactions,
         starting_coins: Number(startingCoins) || 0,
         alias_threshold: config.alias_threshold,
+        punish_chance: config.punish_chance,
       });
       onSaved(next);
       toast('success', 'Settings saved');

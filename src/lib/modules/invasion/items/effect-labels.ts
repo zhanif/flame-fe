@@ -1,4 +1,10 @@
-import type { InvasionEffectDomain, InvasionEffectFamily, InvasionEffectType } from '$lib/api/endpoints';
+import type {
+  InvasionEffectDomain,
+  InvasionEffectStacking,
+  InvasionEffectTarget,
+  InvasionEffectType,
+  InvasionEffectValueType,
+} from '$lib/api/endpoints';
 
 /** Human labels for the effect's fixed enums, shared by the effect reference list and the item's effect editor. */
 export const EFFECT_TYPE_LABELS: Record<InvasionEffectType, string> = {
@@ -23,10 +29,28 @@ export const EFFECT_DOMAIN_LABELS: Record<InvasionEffectDomain, string> = {
   decisive: 'Decisive',
 };
 
-export const EFFECT_FAMILY_LABELS: Record<InvasionEffectFamily, string> = {
-  proc_chance: 'Proc chance',
-  turn_chance: 'Turn chance',
-  cleansable: 'Cleansable',
+export const EFFECT_STACKING_LABELS: Record<InvasionEffectStacking, string> = {
+  separate: 'Separate',
+  refresh: 'Refresh',
+  replace: 'Replace',
+  increase: 'Increase',
+  increase_entity_reset: 'Increase, then reset',
+  none: 'None',
 };
 
-export const familyLabel = (family: InvasionEffectFamily) => EFFECT_FAMILY_LABELS[family] ?? family;
+export const EFFECT_TARGET_LABELS: Record<InvasionEffectTarget, string> = {
+  single: 'Single target',
+  aoe: 'Area (AoE)',
+  all: 'All targets',
+};
+
+export const EFFECT_VALUE_TYPE_LABELS: Record<InvasionEffectValueType, string> = {
+  number: 'Number',
+  percent: 'Percent',
+  multiplier: 'Multiplier',
+};
+
+/** Turns a label record into the `{ value, label }` options a select wants. */
+export function labelOptions<T extends string>(labels: Record<T, string>): { value: T; label: string }[] {
+  return (Object.keys(labels) as T[]).map(value => ({ value, label: labels[value] }));
+}

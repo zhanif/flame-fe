@@ -167,6 +167,7 @@
         participant_role_id: config.participant_role_id,
         freeze_transactions: config.freeze_transactions,
         alias_threshold: config.alias_threshold,
+        punish_chance: config.punish_chance,
       });
       onSaved(next);
       toast('success', 'Settings saved');
