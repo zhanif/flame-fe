@@ -858,12 +858,15 @@ export interface InvasionRarity {
 
 export type InvasionEffectTarget = 'single' | 'aoe' | 'all';
 
-/** An effect definition. It is a code constant shared by every guild, not guild data: read-only here. */
+/** An effect definition. It is a code constant shared by every guild; only the emoji it shows is this
+ *  server's own. */
 export interface InvasionItemEffect {
   key: string;
   name: string;
   description: string | null;
   emoji: InvasionEmoji;
+  /** The word after the number when the effect is listed in battle, e.g. `Damage`. */
+  unit: string;
   type: InvasionEffectType;
   /** Whether a cleanse removes this effect. */
   default_is_cleansable: boolean;
@@ -965,6 +968,22 @@ export interface InvasionAffinityInput {
   name: string;
   composite?: string[];
   emoji?: Partial<InvasionEmoji>;
+}
+
+/** The image dropped on a Discord emoji field. The server builds the emoji name from the kind and the
+ *  definition's name (`element_fire`, `rarity_s`, `..._d` for the off variant) and registers it on the bot. */
+export interface InvasionEmojiUploadInput {
+  kind: 'element' | 'rarity' | 'effect';
+  name: string;
+  disabled: boolean;
+  /** A data URL: image/png, image/jpeg or image/gif. */
+  image: string;
+}
+
+/** The registered application emoji: its name and the mention to store on the definition. */
+export interface InvasionEmojiUpload {
+  name: string;
+  mention: string;
 }
 
 export interface AuditFilters {
@@ -1239,6 +1258,11 @@ export const api = {
       apiCall<InvasionAffinity>(`/guilds/${guildId}/m/invasion/items/meta/affinities/${id}`, 'PUT', input),
     removeAffinity: (guildId: string, id: string) =>
       apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/items/meta/affinities/${id}`, 'DELETE'),
+    /** The one part of a code-defined effect a server owns: the emoji it shows. */
+    updateEffectEmoji: (guildId: string, key: string, emoji: Partial<InvasionEmoji>) =>
+      apiCall<InvasionItemEffect>(`/guilds/${guildId}/m/invasion/items/meta/effects/${key}/emoji`, 'PUT', emoji),
+    uploadEmoji: (guildId: string, input: InvasionEmojiUploadInput) =>
+      apiCall<InvasionEmojiUpload>(`/guilds/${guildId}/m/invasion/items/meta/emojis`, 'POST', input),
   },
   bingo: {
     config: (guildId: string) => apiCall<BingoConfig>(`/guilds/${guildId}/m/bingo/config`),

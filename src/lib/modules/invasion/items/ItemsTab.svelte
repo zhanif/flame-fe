@@ -6,6 +6,7 @@
   import ConfirmModal from '$lib/components/ConfirmModal.svelte';
   import ControlSkeleton from '$lib/components/ControlSkeleton.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
+  import Emoji from '$lib/components/Emoji.svelte';
   import Input from '$lib/components/Input.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
   import RadarChart from '$lib/components/RadarChart.svelte';
@@ -174,7 +175,6 @@
   const rarityOf = (id: string | null) => defs?.rarities.find(rarity => rarity.id === id) ?? null;
   const affinityOf = (id: string | null) => defs?.affinities.find(affinity => affinity.id === id) ?? null;
   const effectOf = (key: string) => defs?.effects.find(effect => effect.key === key) ?? null;
-  const glyph = (emoji: { raw: string | null; discord: string | null } | undefined | null) => emoji?.raw || emoji?.discord || '';
 
   const rarityTone = (id: string | null): 'neutral' | Tone => {
     const index = defs?.rarities.findIndex(rarity => rarity.id === id) ?? -1;
@@ -1275,7 +1275,7 @@
 
       <div class="mt-3">
         <p class="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          {#if glyph(rarity?.emoji)}<span class="shrink-0">{glyph(rarity?.emoji)}</span>{/if}
+          <Emoji emoji={rarity?.emoji} />
           <span class="truncate">{inspected.name}</span>
         </p>
         <p class="mt-0.5 truncate text-xs text-zinc-500">{inspected.aliases.length ? inspected.aliases.join(', ') : inspected.key}</p>
@@ -1284,7 +1284,7 @@
           <Badge tone="neutral">{TYPE_LABELS[inspected.type]}</Badge>
           {#if affinity}
             <Badge tone="neutral">
-              {#if glyph(affinity.emoji)}{glyph(affinity.emoji)}{/if}{titleCase(affinity.name)}
+              <Emoji emoji={affinity.emoji} size="h-3.5 w-3.5" />{titleCase(affinity.name)}
             </Badge>
           {/if}
         </div>
@@ -1545,7 +1545,7 @@
                         title="Inspect"
                       >
                         <span class="flex items-center gap-2 truncate">
-                          {#if glyph(rarity?.emoji)}<span class="shrink-0">{glyph(rarity?.emoji)}</span>{/if}
+                          <Emoji emoji={rarity?.emoji} />
                           <span class="truncate">{item.name}</span>
                         </span>
                         <span class="block truncate text-xs text-zinc-500">{item.aliases.length ? item.aliases.join(', ') : item.key}</span>
@@ -1559,7 +1559,7 @@
                     <td class="{cell} text-zinc-300">
                       {#if affinity}
                         <span class="inline-flex items-center gap-1.5">
-                          {#if glyph(affinity.emoji)}<span>{glyph(affinity.emoji)}</span>{/if}{affinity.name}
+                          <Emoji emoji={affinity.emoji} size="h-3.5 w-3.5" />{affinity.name}
                         </span>
                       {:else}-{/if}
                     </td>

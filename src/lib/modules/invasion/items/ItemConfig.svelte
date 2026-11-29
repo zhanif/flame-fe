@@ -4,6 +4,7 @@
   import Card from '$lib/components/Card.svelte';
   import ChipPicker from '$lib/components/ChipPicker.svelte';
   import ConfirmModal from '$lib/components/ConfirmModal.svelte';
+  import Emoji from '$lib/components/Emoji.svelte';
   import Input from '$lib/components/Input.svelte';
   import SaveButton from '$lib/components/SaveButton.svelte';
   import ScrollPanel from '$lib/components/ScrollPanel.svelte';
@@ -22,16 +23,33 @@
     InvasionRarity,
     InvasionShopResetType,
   } from '$lib/api/endpoints';
+  import AttachmentModal from '$lib/components/AttachmentModal.svelte';
   import ItemConfigSkeleton from '$lib/modules/invasion/items/ItemConfigSkeleton.svelte';
   import { itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
-  import { EFFECT_DOMAIN_LABELS, EFFECT_TYPE_LABELS } from '$lib/modules/invasion/items/effect-labels';
+  import { EFFECT_DOMAIN_LABELS, EFFECT_STACKING_LABELS, EFFECT_TYPE_LABELS } from '$lib/modules/invasion/items/effect-labels';
   import { pageTone } from '$lib/nav';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
   import { caps, label, tile, toneText } from '$lib/ui';
   import { titleCase } from '$lib/utils/string';
   import { urlParam } from '$lib/utils/url-param';
-  import { Boxes, Coins, Flame, Gift, Layers, Pencil, Plus, RefreshCw, Settings2, Smile, Sparkles, Trash2 } from '@lucide/svelte';
+  import {
+    Boxes,
+    ChevronDown,
+    Coins,
+    Flame,
+    Gift,
+    ImageUp,
+    Layers,
+    Pencil,
+    Plus,
+    RefreshCw,
+    Settings2,
+    Smile,
+    Sparkles,
+    Trash2,
+    X,
+  } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { onMount, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
@@ -141,7 +159,6 @@
       .filter(affinity => affinity.id !== editId && affinity.composite.length === 0)
       .map(affinity => ({ id: affinity.id, name: titleCase(affinity.name) })),
   );
-  const glyph = (emoji: InvasionEmoji | null | undefined) => emoji?.raw || emoji?.discord || '';
   const affinityName = (id: string) => affinities.find(affinity => affinity.id === id)?.name ?? '?';
   // The transaction defaults a rarity seeds a new item with, always the same four slots so the
   // inline columns line up from one rarity to the next; `value` is empty when it is left unset.
@@ -161,6 +178,12 @@
 
   let emoji = $state<EmojiDraft>(emptyEmoji());
 
+  // The Discord emoji fields upload an image instead of asking for a mention: the apply step registers it
+  // on the bot and drops the mention it answers with into the field.
+  let uploadField = $state<'discord' | 'discord_disabled' | null>(null);
+  let uploading = $state(false);
+  let uploadError = $state<string | null>(null);
+
   let rName = $state('');
   let rLevel = $state('1');
   let rShopPrice = $state('0');
@@ -178,6 +201,16 @@
   const generalDirty = $derived(config ? (Number(threshold) || 0) !== config.alias_threshold : false);
 
   const isOpen = (kind: Kind, id: string) => mode === 'edit' && editKind === kind && editId === id;
+  const definitionName = $derived((editKind === 'rarity' ? rName : aName).trim());
+
+  // The effects section lists code definitions; each opens to read its numbers and, for an admin, to
+  // upload the emoji this server shows for it.
+  let openEffect = $state<string | null>(null);
+  let effectUploadKey = $state<string | null>(null);
+  let effectUploadDisabled = $state(false);
+  let effectUploading = $state(false);
+  let effectUploadError = $state<string | null>(null);
+  const effectUploadTarget = $derived(effectUploadKey ? (effects.find(effect => effect.key === effectUploadKey) ?? null) : null);
 
   onMount(async () => {
     try {
@@ -193,7 +226,127 @@
     mode = null;
     editKind = null;
     editId = null;
+    uploadField = null;
+    uploadError = null;
     metaParam.value = '';
+  }
+
+  function openUpload(field: 'discord' | 'discord_disabled') {
+    uploadError = null;
+    uploadField = field;
+  }
+
+  function closeUpload() {
+    uploadField = null;
+    uploadError = null;
+  }
+
+  async function applyUpload({ dataUrl }: { dataUrl: string }) {
+    const field = uploadField;
+    if (!field || !definitionName) return;
+    uploading = true;
+    uploadError = null;
+    try {
+      const result = await api.invasion.uploadEmoji(guildId, {
+        kind: editKind === 'rarity' ? 'rarity' : 'element',
+        name: definitionName,
+        disabled: field === 'discord_disabled',
+        image: dataUrl,
+      });
+      emoji[field] = result.mention;
+      let kept = false;
+      let saveError: string | null = null;
+      try {
+        kept = await persistUpload(field, result.mention);
+      } catch (e: any) {
+        saveError = e.reason?.message ?? e.message ?? 'The emoji could not be saved';
+      }
+      uploadField = null;
+      if (saveError) toast('error', `Uploaded, but ${saveError}. Save the definition to try again.`);
+      else if (kept) toast('success', `Uploaded and saved as ${result.name}`);
+      else toast('success', `Uploaded as ${result.name}. Save the definition to keep it.`);
+    } catch (e: any) {
+      uploadError = e.reason?.message ?? e.message ?? 'Could not upload the image';
+    } finally {
+      uploading = false;
+    }
+  }
+
+  /** An existing definition is written right away, so the emoji survives a reload even if the form is
+   *  abandoned. Only its own stored values go back, plus the new mention, so nothing else is saved by
+   *  accident. A definition that has not been created yet has no row to write, hence the plain draft. */
+  async function persistUpload(field: 'discord' | 'discord_disabled', mention: string): Promise<boolean> {
+    if (mode !== 'edit' || !editId) return false;
+    if (editKind === 'rarity') {
+      const row = rarities.find(entry => entry.id === editId);
+      if (!row) return false;
+      await api.invasion.updateRarity(guildId, editId, {
+        name: row.name,
+        level: row.level,
+        emoji: { ...row.emoji, [field]: mention },
+        default_shop_price: row.default_shop_price,
+        default_shop_stocks: row.default_shop_stocks,
+        default_shop_reset: row.default_shop_reset,
+        default_reward_chance: row.default_reward_chance,
+      });
+    } else if (editKind === 'affinity') {
+      const row = affinities.find(entry => entry.id === editId);
+      if (!row) return false;
+      await api.invasion.updateAffinity(guildId, editId, {
+        name: row.name,
+        composite: row.composite,
+        emoji: { ...row.emoji, [field]: mention },
+      });
+    } else {
+      return false;
+    }
+    await refresh();
+    return true;
+  }
+
+  function openEffectUpload(key: string, disabled: boolean) {
+    effectUploadError = null;
+    effectUploadDisabled = disabled;
+    effectUploadKey = key;
+  }
+
+  function closeEffectUpload() {
+    effectUploadKey = null;
+    effectUploadError = null;
+  }
+
+  async function applyEffectUpload({ dataUrl }: { dataUrl: string }) {
+    const target = effectUploadTarget;
+    if (!target) return;
+    const field = effectUploadDisabled ? 'discord_disabled' : 'discord';
+    effectUploading = true;
+    effectUploadError = null;
+    try {
+      const uploaded = await api.invasion.uploadEmoji(guildId, {
+        kind: 'effect',
+        name: target.name,
+        disabled: effectUploadDisabled,
+        image: dataUrl,
+      });
+      await api.invasion.updateEffectEmoji(guildId, target.key, { [field]: uploaded.mention });
+      effectUploadKey = null;
+      await refresh();
+      toast('success', `Uploaded and saved as ${uploaded.name}`);
+    } catch (e: any) {
+      effectUploadError = e.reason?.message ?? e.message ?? 'Could not upload the image';
+    } finally {
+      effectUploading = false;
+    }
+  }
+
+  async function clearEffectEmoji(key: string, disabled: boolean) {
+    try {
+      await api.invasion.updateEffectEmoji(guildId, key, { [disabled ? 'discord_disabled' : 'discord']: null });
+      await refresh();
+      toast('success', 'Emoji removed');
+    } catch (e: any) {
+      toast('error', e.reason?.message ?? e.message ?? 'Could not remove the emoji');
+    }
   }
 
   function openRarityNew() {
@@ -376,14 +529,63 @@
       <span class={label}>Emoji (off)</span>
       <Input bind:value={emoji.raw_disabled} maxlength={64} placeholder="Fill the emoji" aria-label="Emoji disabled" />
     </div>
-    <div>
-      <span class={label}>Discord emoji</span>
-      <Input bind:value={emoji.discord} maxlength={64} placeholder="<:name:id>" aria-label="Discord emoji" />
-    </div>
-    <div>
-      <span class={label}>Discord emoji (off)</span>
-      <Input bind:value={emoji.discord_disabled} maxlength={64} aria-label="Discord emoji disabled" />
-    </div>
+    {@render discordField('discord', 'Discord emoji')}
+    {@render discordField('discord_disabled', 'Discord emoji (off)')}
+  </div>
+{/snippet}
+
+{#snippet uploadZone(value: string, options: { title: string; hint: string; disabled?: boolean; open: () => void; clear?: () => void })}
+  <div class="flex items-center gap-2">
+    <button
+      type="button"
+      class="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-dashed border-zinc-700 bg-zinc-950/40 px-2 text-left transition hover:border-orange-500/50 hover:bg-orange-500/5 disabled:cursor-not-allowed disabled:opacity-60"
+      onclick={options.open}
+      disabled={options.disabled}
+      title={options.hint}
+      aria-label={options.title}
+    >
+      <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-800/70">
+        {#if value}
+          <Emoji emoji={{ raw: null, discord: value }} size="h-4 w-4" />
+        {:else}
+          <ImageUp class="h-3.5 w-3.5 text-zinc-500 transition group-hover:text-orange-400" />
+        {/if}
+      </span>
+      <span class="min-w-0 flex-1 truncate text-xs {value ? 'text-zinc-300' : 'text-zinc-500 transition group-hover:text-zinc-300'}"
+        >{value || 'Upload an image'}</span
+      >
+      <span
+        class="flex h-5 shrink-0 items-center gap-1 rounded-md bg-zinc-800/70 px-1.5 text-[10px] font-semibold text-zinc-400 transition group-hover:bg-orange-500/15 group-hover:text-orange-300"
+      >
+        <ImageUp class="h-3 w-3" />
+        {value ? 'Change' : 'Browse'}
+      </span>
+    </button>
+    {#if value && options.clear}
+      <Button variant="ghost" size="icon" onclick={options.clear} aria-label="Remove {options.title}" title="Remove">
+        <X class="h-3.5 w-3.5" />
+      </Button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet discordField(field: 'discord' | 'discord_disabled', title: string)}
+  <div>
+    <span class={label}>{title}</span>
+    {@render uploadZone(emoji[field], {
+      title,
+      hint: definitionName ? 'Upload an image in a window, see it, then apply' : 'Name it first',
+      disabled: !definitionName,
+      open: () => openUpload(field),
+      clear: () => (emoji[field] = ''),
+    })}
+  </div>
+{/snippet}
+
+{#snippet effectFact(title: string, value: string)}
+  <div class="rounded-lg bg-zinc-800/20 px-3 py-2 ring-1 ring-zinc-800/60">
+    <span class="block text-[11px] uppercase tracking-wide text-zinc-500">{title}</span>
+    <span class="mt-0.5 block text-xs text-zinc-200">{value}</span>
   </div>
 {/snippet}
 
@@ -570,6 +772,7 @@
                 <div>
                   <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
                     <div class="flex min-w-0 items-center gap-2">
+                      <Emoji emoji={row.emoji} />
                       <span class="truncate text-sm font-medium text-zinc-200">{row.name}</span>
                       <Badge tone="neutral">Level {row.level}</Badge>
                     </div>
@@ -654,7 +857,10 @@
                 <div>
                   <div class="flex items-center gap-3 px-1 py-3">
                     <div class="min-w-0 flex-1">
-                      <p class="truncate text-sm font-medium text-zinc-200">{titleCase(row.name)}</p>
+                      <p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
+                        <Emoji emoji={row.emoji} />
+                        <span class="truncate">{titleCase(row.name)}</span>
+                      </p>
                       <p class="mt-0.5 truncate text-xs text-zinc-500">
                         {row.composite.length ? `Built from ${row.composite.map(affinityName).map(titleCase).join(' + ')}` : 'Base element'}
                       </p>
@@ -707,7 +913,8 @@
               </span>
             </div>
             <p class="mt-1 text-xs text-zinc-500">
-              Built into the module and shared by every server, so a change reaches all of them. An item still decides its own numbers.
+              Built into the module and shared by every server, so their numbers reach all of them. Each server picks the emoji it shows for
+              one.
             </p>
           </div>
         </div>
@@ -715,35 +922,73 @@
         <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]">
           <div class="divide-y divide-zinc-800/40">
             {#each effects as row (row.key)}
-              <div class="flex flex-wrap items-center gap-x-5 gap-y-2 px-1 py-3">
-                <div class="min-w-0 flex-1">
-                  <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-zinc-200">
-                    {#if glyph(row.emoji)}<span>{glyph(row.emoji)}</span>{/if}
-                    <span class="truncate">{titleCase(row.name)}</span>
-                    <Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge>
-                    <Badge tone={DOMAIN_TONES[row.domain]}>{EFFECT_DOMAIN_LABELS[row.domain]}</Badge>
-                    {#if !row.default_is_cleansable}<Badge tone="warning">Uncleanseable</Badge>{/if}
-                  </p>
-                  <p class="mt-0.5 truncate text-xs text-zinc-500">{row.description || 'No description'}</p>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                  <span><span class="text-zinc-500">Value</span> <span class="ml-1 text-zinc-200">{valueLabel(row)}</span></span>
-                  <span
-                    ><span class="text-zinc-500">Duration</span>
-                    <span class="ml-1 text-zinc-200">{turnsLabel(row.default_turns)}</span></span
-                  >
-                  <span>
-                    <span class="text-zinc-500">Reach</span>
-                    <span class="ml-1 text-zinc-200">
-                      {SHORT_TARGET_LABELS[row.default_target]} ·
-                      <span class={row.default_is_hostile ? 'text-red-400' : 'text-emerald-400'}>
-                        {row.default_is_hostile ? 'Hostile' : 'Friendly'}
-                      </span>
-                    </span>
+              {@const open = openEffect === row.key}
+              <div>
+                <button
+                  type="button"
+                  class="flex w-full items-start gap-3 px-1 py-3 text-left transition hover:bg-zinc-800/20"
+                  onclick={() => (openEffect = open ? null : row.key)}
+                  aria-expanded={open}
+                  aria-label="{open ? 'Hide' : 'Show'} the details of {row.name}"
+                >
+                  <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-800/70">
+                    <Emoji emoji={row.emoji} />
                   </span>
-                  <span><span class="text-zinc-500">Chance</span> <span class="ml-1 text-zinc-200">{row.default_chance}%</span></span>
-                </div>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-zinc-200">
+                      <span class="truncate">{titleCase(row.name)}</span>
+                      <Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge>
+                      <Badge tone={DOMAIN_TONES[row.domain]}>{EFFECT_DOMAIN_LABELS[row.domain]}</Badge>
+                      {#if !row.default_is_cleansable}<Badge tone="warning">Uncleanseable</Badge>{/if}
+                    </span>
+                    <span class="mt-0.5 block truncate text-xs text-zinc-500">{row.description || 'No description'}</span>
+                  </span>
+                  <ChevronDown class="mt-1 h-4 w-4 shrink-0 text-zinc-500 transition-transform {open ? 'rotate-180' : ''}" />
+                </button>
+
+                {#if open}
+                  <div class="border-t border-zinc-800/50 p-3" transition:slide={{ duration: 220, easing: cubicOut }}>
+                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      {@render effectFact('Value', valueLabel(row))}
+                      {@render effectFact('Unit', row.unit)}
+                      {@render effectFact('Duration', turnsLabel(row.default_turns))}
+                      {@render effectFact(
+                        'Reach',
+                        `${SHORT_TARGET_LABELS[row.default_target]} · ${row.default_is_hostile ? 'Hostile' : 'Friendly'}`,
+                      )}
+                      {@render effectFact('Chance', `${row.default_chance}%`)}
+                      {@render effectFact('Stacking', EFFECT_STACKING_LABELS[row.stacking_type])}
+                      {@render effectFact('Cleanse', row.default_is_cleansable ? 'Removable by a cleanse' : 'Not cleansable')}
+                    </div>
+
+                    <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <span class={label}>Discord emoji</span>
+                        {@render uploadZone(row.emoji.discord ?? '', {
+                          title: `Discord emoji for ${row.name}`,
+                          hint: 'Upload an image in a window, see it, then apply',
+                          disabled: !isAdmin,
+                          open: () => openEffectUpload(row.key, false),
+                          clear: row.emoji.discord && isAdmin ? () => clearEffectEmoji(row.key, false) : undefined,
+                        })}
+                      </div>
+                      <div>
+                        <span class={label}>Discord emoji (off)</span>
+                        {@render uploadZone(row.emoji.discord_disabled ?? '', {
+                          title: `Discord emoji (off) for ${row.name}`,
+                          hint: 'Upload an image in a window, see it, then apply',
+                          disabled: !isAdmin,
+                          open: () => openEffectUpload(row.key, true),
+                          clear: row.emoji.discord_disabled && isAdmin ? () => clearEffectEmoji(row.key, true) : undefined,
+                        })}
+                      </div>
+                    </div>
+                    <p class="mt-1.5 text-xs text-zinc-500">
+                      The icon this server shows for the effect in battle, registered on the bot as an application emoji named after it,
+                      with _d for the off variant.
+                    </p>
+                  </div>
+                {/if}
               </div>
             {/each}
           </div>
@@ -764,3 +1009,27 @@
 >
   It disappears from the item editor. One that is still in use cannot be removed until it is no longer used.
 </ConfirmModal>
+
+<AttachmentModal
+  show={uploadField !== null}
+  title={uploadField === 'discord_disabled' ? 'Upload the off variant' : 'Upload the Discord emoji'}
+  hint="It is registered on the bot as an application emoji named after this {editKind === 'rarity'
+    ? 'rarity'
+    : 'element'}, with _d for the off variant. PNG, JPG or GIF, at most 256 KB."
+  maxBytes={256 * 1024}
+  busy={uploading}
+  error={uploadError}
+  onApply={applyUpload}
+  onClose={closeUpload}
+/>
+
+<AttachmentModal
+  show={effectUploadKey !== null}
+  title={effectUploadDisabled ? 'Upload the off variant' : 'Upload the effect emoji'}
+  hint="It is registered on the bot as an application emoji named after the effect, with _d for the off variant. PNG, JPG or GIF, at most 256 KB."
+  maxBytes={256 * 1024}
+  busy={effectUploading}
+  error={effectUploadError}
+  onApply={applyEffectUpload}
+  onClose={closeEffectUpload}
+/>

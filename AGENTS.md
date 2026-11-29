@@ -36,6 +36,8 @@ Consistency comes from shared components and tokens (the shadcn idea: variants l
 | `ConfirmModal` | Every confirmation before removing, stopping or overwriting something |
 | `RowMenu` (items: label, icon, `danger`, `disabled`, `hint`) | The vertical three-dot menu for three or more row or card actions |
 | `RoleChip` · `ActorCell` · `AvatarStack` · `ColorChips` | A role in its color, a member (avatar, name, id), a few members or roles as overlapping circles, a list of hex colors with swatches |
+| `Emoji` (`emoji`, `size`) | One stored emoji: the Discord one as an image from the CDN when set, otherwise the plain character, nothing when neither is |
+| `AttachmentModal` (`show`, `title`, `hint`, `accept`, `maxBytes`, `busy`, `error`, `onApply`, `onClose`) | An image upload: drag or choose a file, see the preview, then Apply; the caller does the sending and reports a refusal through `error` |
 | `ColorField` · `ChatPreview` | A color to pick (swatch that opens the system picker, hex box, presets) and a Discord-style message preview in the colors being chosen (the one place a gradient is allowed) |
 | `InfoPanel` | The "how it works" panel behind a module's Info button |
 | `Toggle` · `SettingRow` · `WarningBanner` | A switch for a setting that applies right away; a settings row (text left, control right); the warning strip (hidden while the module is off) |
