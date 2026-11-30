@@ -6,7 +6,7 @@
   // Meaning (success, warning...) or one of the page colors (`Tone`), e.g. a module's own color.
   type BadgeTone = 'success' | 'warning' | 'danger' | 'neutral' | 'brand' | 'info' | 'accent' | Tone;
 
-  let { tone = 'neutral', children }: { tone?: BadgeTone; children: Snippet } = $props();
+  let { tone = 'neutral', style = '', children }: { tone?: BadgeTone; style?: string; children: Snippet } = $props();
 
   const TONES: Record<BadgeTone, string> = {
     success: 'text-emerald-400 bg-emerald-500/10 ring-emerald-500/20',
@@ -35,6 +35,7 @@
 
 <span
   class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap ring-1 {TONES[tone] ?? TONES.neutral}"
+  style={style || undefined}
 >
   {@render children()}
 </span>

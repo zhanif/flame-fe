@@ -26,6 +26,8 @@
 
   let {
     value = $bindable(''),
+    values = $bindable<string[]>([]),
+    multiple = false,
     options,
     placeholder = 'Search...',
     label,
@@ -35,11 +37,14 @@
     class: className = '',
   }: {
     value?: string;
+    /** The chosen values when `multiple` is on. `value` is not used then. */
+    values?: string[];
+    multiple?: boolean;
     options: Option[];
     placeholder?: string;
     label?: string;
     disabled?: boolean;
-    onchange?: () => void;
+    onchange?: (next?: string[]) => void;
     id?: string;
     class?: string;
   } = $props();
@@ -56,6 +61,18 @@
   let above = $state(false);
 
   const selected = $derived(options.find(o => o.value === value));
+  const chosen = $derived(multiple ? values : value ? [value] : ([] as string[]));
+  // Closed, the field shows the labels of what is chosen (or, for several, the first few of them).
+  const shown = $derived(
+    multiple
+      ? values
+          .map(v => options.find(o => o.value === v)?.label)
+          .filter((label): label is string => Boolean(label))
+          .join(', ')
+      : selected
+        ? `${selected.label}${selected.hint ? ` · ${selected.hint}` : ''}`
+        : value,
+  );
   const matches = $derived.by(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
@@ -66,10 +83,7 @@
     if (disabled) return;
     open = true;
     query = '';
-    active = Math.max(
-      0,
-      options.findIndex(o => o.value === value),
-    );
+    active = Math.max(0, multiple ? 0 : options.findIndex(o => o.value === value));
     measure();
     queueMicrotask(() => list?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'center' }));
   }
@@ -95,6 +109,14 @@
 
   function pick(option: Option) {
     if (option.disabled) return;
+    if (multiple) {
+      const next = values.includes(option.value) ? values.filter(v => v !== option.value) : [...values, option.value];
+      values = next;
+      onchange?.(next);
+      query = '';
+      input?.focus();
+      return;
+    }
     if (value !== option.value) {
       value = option.value;
       onchange?.();
@@ -128,7 +150,7 @@
       bind:this={input}
       {id}
       bind:value={
-        () => (open ? query : selected ? `${selected.label}${selected.hint ? ` · ${selected.hint}` : ''}` : value),
+        () => (open ? query : shown),
         v => {
           query = v;
           active = 0;
@@ -143,7 +165,7 @@
       aria-expanded={open}
       aria-controls="{id}-list"
       autocomplete="off"
-      placeholder={open ? placeholder : ''}
+      placeholder={open || (multiple && !shown) ? placeholder : ''}
       class="{control} w-full h-9 {selected?.icon && !open ? 'pl-9' : 'pl-3'} pr-9 text-sm truncate {disabled ? '' : 'cursor-pointer'}"
     />
     {#if selected?.icon && !open}<selected.icon
@@ -164,11 +186,24 @@
         : `top: ${rect.bottom + 6}px`};"
       class="z-50 max-h-64 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1 shadow-lg shadow-black/30"
     >
+      {#if multiple && chosen.length}
+        <button
+          type="button"
+          class="w-full flex items-center justify-between gap-3 min-h-8 px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-400 cursor-pointer hover:bg-zinc-800"
+          onclick={() => {
+            values = [];
+            onchange?.([]);
+            query = '';
+          }}
+        >
+          Clear selection
+        </button>
+      {/if}
       {#each matches as option, i (option.value)}
         <button
           type="button"
           role="option"
-          aria-selected={option.value === value}
+          aria-selected={chosen.includes(option.value)}
           data-active={i === active}
           onmouseenter={() => (active = i)}
           onclick={() => pick(option)}
@@ -192,7 +227,7 @@
                 class="ml-1 text-zinc-500">{option.hint}</span
               >{/if}</span
           >
-          {#if option.value === value}<Check class="w-3.5 h-3.5 shrink-0 text-orange-400" />{/if}
+          {#if chosen.includes(option.value)}<Check class="w-3.5 h-3.5 shrink-0 text-orange-400" />{/if}
         </button>
       {:else}
         <p class="px-3 py-2.5 text-xs text-zinc-500">No matches</p>

@@ -51,6 +51,23 @@ export const EFFECT_VALUE_TYPE_LABELS: Record<InvasionEffectValueType, string> =
   multiplier: 'Multiplier',
 };
 
+/** The severity order an item's icon follows when it has no element: its highest-domain effect wins, so a
+ *  spear that also shields still reads as a spear. Same order the bot resolves its battle icon with. */
+export const EFFECT_DOMAIN_ORDER: InvasionEffectDomain[] = [
+  'defensive',
+  'offensive',
+  'recovery',
+  'perception',
+  'amplifier',
+  'debilitator',
+  'control',
+  'cleanser',
+  'denial',
+  'immunity',
+  'revival',
+  'decisive',
+];
+
 /** Turns a label record into the `{ value, label }` options a select wants. */
 export function labelOptions<T extends string>(labels: Record<T, string>): { value: T; label: string }[] {
   return (Object.keys(labels) as T[]).map(value => ({ value, label: labels[value] }));

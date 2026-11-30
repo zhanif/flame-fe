@@ -23,13 +23,14 @@
         <ControlSkeleton class="w-full" />
         <ControlSkeleton class="w-full" />
         <ControlSkeleton class="w-full" />
+        <ControlSkeleton class="w-full" />
       </div>
     </Card>
     <Card flush>
       <TableSkeleton
-        columns={['w-16', 'flex-1', 'w-28', 'w-28', 'w-20', 'w-32', 'w-20', 'w-24', 'w-32']}
-        headings={['#', 'Name', 'Rarity', 'Type', 'Price', 'Element', 'Shop', 'Reward', '']}
-        kinds={['bar', 'text', 'pill', 'bar', 'bar', 'bar', 'pill', 'pill', 'actions']}
+        columns={['w-16', 'flex-1', 'w-24', 'w-20', 'w-36', 'w-40', 'w-32']}
+        headings={['#', 'Name', 'Mana', 'CD', 'Shop', 'Effects', '']}
+        kinds={['bar', 'text', 'bar', 'bar', 'text', 'pill', 'actions']}
         rows={4}
         rowHeight="h-14"
       />

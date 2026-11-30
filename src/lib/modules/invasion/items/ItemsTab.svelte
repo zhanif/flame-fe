@@ -19,16 +19,20 @@
   import Toggle from '$lib/components/Toggle.svelte';
   import { api } from '$lib/api/endpoints';
   import {
+    EFFECT_DOMAIN_ORDER,
     EFFECT_TARGET_LABELS,
     EFFECT_TYPE_LABELS,
     EFFECT_VALUE_TYPE_LABELS,
     labelOptions,
   } from '$lib/modules/invasion/items/effect-labels';
+  import { emojiTint } from '$lib/modules/invasion/items/emoji-tint.svelte';
   import type {
     DiscordRole,
     InvasionEffectTarget,
     InvasionEffectValueType,
+    InvasionEmoji,
     InvasionItem,
+    InvasionItemEffectRef,
     InvasionItemInput,
     InvasionItemMeta,
     InvasionItemType,
@@ -37,7 +41,7 @@
   } from '$lib/api/endpoints';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
-  import { control, label, td, th, tile, toneText, type Tone } from '$lib/ui';
+  import { control, label, td, th, toneText, type Tone } from '$lib/ui';
   import { titleCase } from '$lib/utils/string';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
   import { pageTone } from '$lib/nav';
@@ -55,6 +59,8 @@
     Swords,
     Trash2,
     X,
+    ZoomIn,
+    ZoomOut,
   } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
@@ -117,6 +123,7 @@
   const rarityFilter = urlParam('rarity');
   const elementFilter = urlParam('element');
   const typeFilter = urlParam('type');
+  const effectsFilter = urlParam('effects');
   const saleFilter = urlParam('sale');
   const rewardFilter = urlParam('reward');
   const starterFilter = urlParam('starter');
@@ -173,6 +180,24 @@
   const adding = $derived(editParam.value === 'new' && !editingId);
   const rarityOf = (id: string | null) => defs?.rarities.find(rarity => rarity.id === id) ?? null;
   const affinityOf = (id: string | null) => defs?.affinities.find(affinity => affinity.id === id) ?? null;
+  // The icon the item reads as, the same rule the bot uses in battle: its element's emoji, or else the
+  // emoji of its highest-domain effect. An item with neither shows no icon.
+  const itemIconOf = (item: InvasionItem) => {
+    const affinity = affinityOf(item.affinity_id);
+    if (affinity && (affinity.emoji.raw || affinity.emoji.discord)) return affinity.emoji;
+    let icon: InvasionEmoji | null = null;
+    let rank = -1;
+    for (const ref of item.effects) {
+      const definition = effectOf(ref.key);
+      if (!definition || (!definition.emoji.raw && !definition.emoji.discord)) continue;
+      const index = EFFECT_DOMAIN_ORDER.indexOf(definition.domain);
+      if (index > rank) {
+        rank = index;
+        icon = definition.emoji;
+      }
+    }
+    return icon;
+  };
   const effectOf = (key: string) => defs?.effects.find(effect => effect.key === key) ?? null;
   // A value type an effect does not accept is never offered; a stored one from before the guard is kept
   // visible so it is not silently changed, and the save explains what is wrong.
@@ -194,12 +219,34 @@
     const index = defs?.rarities.findIndex(rarity => rarity.id === id) ?? -1;
     return RARITY_TONES[Math.min(Math.max(index, 0), RARITY_TONES.length - 1)] as 'neutral' | Tone;
   };
+  // In a row the rarity is a tinted word rather than a pill, so the list stays light and still reads at a glance.
+  const rarityText = (id: string | null) => {
+    const tone = rarityTone(id);
+    return tone === 'neutral' ? 'text-zinc-400' : toneText[tone];
+  };
+  // The rank is written in the color of its own emoji; `rarityText` only covers the moment before that
+  // color is read and the ranks the guild never gave an emoji.
+  const rarityStyle = (id: string | null) => {
+    const rarity = rarityOf(id);
+    const tint = rarity ? emojiTint(rarity.emoji) : undefined;
+    return tint ? `color: ${tint}` : '';
+  };
+  // An effect's value takes a meaning color: what hits an enemy reads red, what helps the user green, and a
+  // polarity shift violet. The definition's own emoji keeps it recognizable on top of that.
+  const effectColor = (key: string) => {
+    const type = effectOf(key)?.type;
+    if (type === 'instant_target' || type === 'debuff') return 'text-red-300';
+    if (type === 'instant_self' || type === 'buff') return 'text-emerald-300';
+    if (type === 'polarity') return 'text-violet-300';
+    return 'text-zinc-300';
+  };
 
   const rarityOptions = $derived((defsOrNull()?.rarities ?? []).map(rarity => ({ value: rarity.id, label: rarity.name })));
   const affinityOptions = $derived(
     (defsOrNull()?.affinities ?? []).map(affinity => ({ value: affinity.id, label: titleCase(affinity.name) })),
   );
   const effectOptions = $derived((defsOrNull()?.effects ?? []).map(effect => ({ value: effect.key, label: titleCase(effect.name) })));
+  const selectedEffects = $derived(effectsFilter.value ? effectsFilter.value.split(',').filter(Boolean) : []);
   const itemKeyOptions = $derived(
     allItems()
       .filter(item => item.id !== editingId)
@@ -208,12 +255,14 @@
 
   // Comparison stats, worked out from the item's effects so they stay right as effects change.
   // Burst is the instant power, buff and debuff the summed buff/debuff power, and the two
-  // efficiencies spread the total power over the mana cost and the cooldown. Accuracy is the
-  // item's own hit chance.
+  // efficiencies spread the total power over the shop price and the cooldown. An item that is not
+  // sold has no cost to spend, so its cost efficiency is 0. Duration is the longest an effect lasts,
+  // without units: 0 means a permanent effect, which the panel shows as infinity.
   function statsOf(item: InvasionItem) {
     let burst = 0;
     let buff = 0;
     let debuff = 0;
+    let turns = 0;
     for (const ref of item.effects) {
       const definition = effectOf(ref.key);
       if (!definition) continue;
@@ -221,6 +270,7 @@
       if (definition.type === 'instant_self' || definition.type === 'instant_target') burst += value;
       else if (definition.type === 'buff') buff += value;
       else if (definition.type === 'debuff') debuff += value;
+      turns = ref.lasting_turns === 0 ? Infinity : Math.max(turns, ref.lasting_turns);
     }
     const total = burst + buff + debuff;
     return {
@@ -228,8 +278,8 @@
       buff,
       debuff,
       total,
-      accuracy: item.accuracy,
-      cost: total / Math.max(item.mana_cost, 1),
+      turns,
+      cost: item.is_purchasable ? total / Math.max(item.price, 1) : 0,
       cooldown: total / Math.max(item.cooldown, 1),
     };
   }
@@ -244,6 +294,7 @@
 
   const filtered = $derived.by(() => {
     const term = qFilter.value.trim().toLowerCase();
+    const effectKeys = effectsFilter.value ? effectsFilter.value.split(',').filter(Boolean) : [];
     const minPrice = priceMinFilter.value === '' ? null : Number(priceMinFilter.value);
     const maxPrice = priceMaxFilter.value === '' ? null : Number(priceMaxFilter.value);
     const minPower = powerMinFilter.value === '' ? null : Number(powerMinFilter.value);
@@ -252,6 +303,7 @@
       if (rarityFilter.value && item.rarity_id !== rarityFilter.value) return false;
       if (elementFilter.value && item.affinity_id !== elementFilter.value) return false;
       if (typeFilter.value && item.type !== typeFilter.value) return false;
+      if (effectKeys.length && !effectKeys.some(key => item.effects.some(ref => ref.key === key))) return false;
       if (saleFilter.value === '1' && !item.is_purchasable) return false;
       if (rewardFilter.value === '1' && !item.is_rewardable) return false;
       if (starterFilter.value === '1' && !item.is_starter) return false;
@@ -275,6 +327,7 @@
       rarityFilter.value ||
       elementFilter.value ||
       typeFilter.value ||
+      effectsFilter.value ||
       saleFilter.value ||
       rewardFilter.value ||
       starterFilter.value ||
@@ -290,6 +343,7 @@
     rarityFilter,
     elementFilter,
     typeFilter,
+    effectsFilter,
     saleFilter,
     rewardFilter,
     starterFilter,
@@ -302,6 +356,11 @@
   function setFilter(param: { value: string }, value: string) {
     if (param.value === value) return;
     param.value = value;
+    pageParam.value = 1;
+  }
+
+  function setEffects(next: string[]) {
+    effectsFilter.value = next.join(',');
     pageParam.value = 1;
   }
 
@@ -369,37 +428,98 @@
     return index < 0 ? null : comparePalette[index % comparePalette.length];
   }
 
-  const RADAR_AXES = ['Burst', 'Buff', 'Debuff', 'Accuracy', 'Cost\nEfficiency', 'CD\nEfficiency'];
+  const RADAR_AXES = ['Burst', 'Buff', 'Debuff', 'CD\nEfficiency', 'Cost\nEfficiency', 'Duration'];
   const radarValues = (item: InvasionItem) => {
     const stats = statsOf(item);
-    return [stats.burst, stats.buff, stats.debuff, stats.accuracy, stats.cost, stats.cooldown];
+    return [stats.burst, stats.buff, stats.debuff, stats.cooldown, stats.cost, stats.turns];
   };
-  // Each axis is scaled against the largest value any item has on it, so the shapes stay comparable
-  // between one inspection and the next.
-  const radarMax = $derived.by(() => {
-    const max = RADAR_AXES.map(() => 0);
+
+  // The radar fills itself: with two or more items each axis is scaled to the best of the shown set, so
+  // the comparison owns the whole chart instead of shrinking against the whole catalog (a 15k scroll
+  // next to a 76k jutsu). A single item has nothing to compare against, so it keeps the catalog scale.
+  // The zoom steps then stretch or widen that scale on top: below 1 zooms in, above 1 zooms out.
+  const RADAR_ZOOM_STEPS = [0.5, 1, 2, 4];
+  let radarZoomIndex = $state(1);
+  const radarZoom = $derived(RADAR_ZOOM_STEPS[radarZoomIndex]);
+  const zoomRadar = (step: number) => {
+    radarZoomIndex = Math.min(Math.max(radarZoomIndex + step, 0), RADAR_ZOOM_STEPS.length - 1);
+  };
+  const radarAxisMax = $derived.by(() => {
+    const catalog = RADAR_AXES.map(() => 0);
     for (const item of allItems()) {
       radarValues(item).forEach((value, i) => {
-        if (value > max[i]) max[i] = value;
+        if (Number.isFinite(value) && value > catalog[i]) catalog[i] = value;
       });
     }
-    return max.map(value => (value > 0 ? value : 1));
+    const entries = compareEntries;
+    if (entries.length < 2) return catalog.map(value => (value > 0 ? value : 1));
+    const shown = entries.map(entry => radarValues(entry.item));
+    const high = RADAR_AXES.map(() => 0);
+    const low = RADAR_AXES.map(() => Infinity);
+    for (const values of shown) {
+      values.forEach((value, i) => {
+        if (!Number.isFinite(value)) return;
+        if (value > high[i]) high[i] = value;
+        if (value < low[i]) low[i] = value;
+      });
+    }
+    // An axis on which every shown item is equal says nothing about the comparison, so it keeps the
+    // catalog scale instead of pinning every shape to the outer ring.
+    return RADAR_AXES.map((_, i) => {
+      const spread = high[i] > 0 && high[i] !== low[i];
+      const value = spread ? high[i] : catalog[i];
+      return value > 0 ? value : 1;
+    });
   });
+  // 5% of headroom keeps the winning dot just inside the outer ring instead of on it, and a permanent
+  // effect (infinity) is skipped in the max and clamps to the ring when drawn.
+  const radarMax = $derived(radarAxisMax.map(value => value * 1.05 * radarZoom));
   const radarSeries = $derived(
     compareEntries.map(entry => ({ label: entry.item.name, values: radarValues(entry.item), tone: entry.tone })),
   );
 
   const formatNumber = (value: number) => (Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10));
 
+  // How an effect reference reads in a list: its value with the unit type in words stays in the tooltip,
+  // the table only has room for the number, the sign of a percent/multiplier and how long it lasts.
+  const effectValueText = (ref: InvasionItemEffectRef) =>
+    ref.value_type === 'percent'
+      ? `${formatNumber(ref.value)}%`
+      : ref.value_type === 'multiplier'
+        ? `×${formatNumber(ref.value)}`
+        : formatNumber(ref.value);
+  const effectTurnsText = (ref: InvasionItemEffectRef) => {
+    const definition = effectOf(ref.key);
+    if (definition && (definition.type === 'instant_self' || definition.type === 'instant_target')) return '';
+    return ref.lasting_turns === 0 ? '∞' : `${ref.lasting_turns}t`;
+  };
+  const effectSummary = (ref: InvasionItemEffectRef) => {
+    const definition = effectOf(ref.key);
+    const name = definition ? definition.name : ref.key;
+    const unit = definition?.unit ? ` ${definition.unit}` : '';
+    const lasting = effectTurnsText(ref)
+      ? ref.lasting_turns === 0
+        ? ' · permanent'
+        : ` · ${ref.lasting_turns} ${ref.lasting_turns === 1 ? 'turn' : 'turns'}`
+      : '';
+    const chance = ref.chance < 100 ? ` · ${ref.chance}% chance` : '';
+    return `${name}: ${effectValueText(ref)}${unit}${lasting}${chance} · ${EFFECT_TARGET_LABELS[ref.target]}`;
+  };
+
   function metricsOf(item: InvasionItem) {
     const stats = statsOf(item);
     return [
-      { label: 'Burst power', value: formatNumber(stats.burst), raw: stats.burst },
-      { label: 'Buff power', value: formatNumber(stats.buff), raw: stats.buff },
-      { label: 'Debuff power', value: formatNumber(stats.debuff), raw: stats.debuff },
-      { label: 'Accuracy', value: `${formatNumber(stats.accuracy)}%`, raw: stats.accuracy },
-      { label: 'Cost efficiency', value: formatNumber(stats.cost), raw: stats.cost },
-      { label: 'CD efficiency', value: formatNumber(stats.cooldown), raw: stats.cooldown },
+      { label: 'Burst', title: 'Burst power', value: formatNumber(stats.burst), raw: stats.burst },
+      { label: 'Buff', title: 'Buff power', value: formatNumber(stats.buff), raw: stats.buff },
+      { label: 'Debuff', title: 'Debuff power', value: formatNumber(stats.debuff), raw: stats.debuff },
+      { label: 'CD-Eff', title: 'CD efficiency', value: formatNumber(stats.cooldown), raw: stats.cooldown },
+      { label: 'Cost-Eff', title: 'Cost efficiency', value: formatNumber(stats.cost), raw: stats.cost },
+      {
+        label: 'Duration',
+        title: 'Duration in turns',
+        value: Number.isFinite(stats.turns) ? formatNumber(stats.turns) : '∞',
+        raw: stats.turns,
+      },
     ];
   }
 
@@ -408,23 +528,37 @@
   const comparisonRows = $derived.by(() => {
     const entries = compareEntries;
     if (!entries.length) return [];
-    const rows: { label: string; values: { text: string; tone: Tone; best: boolean }[] }[] = [
+    const rows: {
+      label: string;
+      title: string;
+      values: { text: string; tone: Tone; best: boolean; dim: boolean }[];
+    }[] = [
       {
         label: 'Rarity',
-        values: entries.map(entry => ({ text: rarityOf(entry.item.rarity_id)?.name ?? '-', tone: entry.tone, best: false })),
+        title: 'Rarity',
+        values: entries.map(entry => ({
+          text: rarityOf(entry.item.rarity_id)?.name ?? '-',
+          tone: entry.tone,
+          best: false,
+          dim: false,
+        })),
       },
     ];
     metricsOf(entries[0].item).forEach((metric, i) => {
       const raws = entries.map(entry => metricsOf(entry.item)[i].raw);
       const top = Math.max(...raws);
-      // A winner must stand alone: when two items tie on the top value, none of them is highlighted.
+      // A winner must stand alone: when two items tie on the top value, nothing is highlighted and
+      // nothing is dimmed, so a tie looks like a tie instead of five faded numbers.
       const leaders = raws.filter(raw => raw === top).length;
+      const hasLeader = entries.length > 1 && top > 0 && leaders === 1;
       rows.push({
         label: metric.label,
+        title: metric.title,
         values: entries.map((entry, j) => ({
           text: metricsOf(entry.item)[i].value,
           tone: entry.tone,
-          best: entries.length > 1 && top > 0 && leaders === 1 && raws[j] === top,
+          best: hasLeader && raws[j] === top,
+          dim: hasLeader && raws[j] !== top,
         })),
       });
     });
@@ -1130,13 +1264,6 @@
                     <Select bind:value={effect.target} options={TARGET_OPTIONS} label="Target" empty={false} class="w-full" />
                   </div>
                   <div>
-                    <span class={label}>Hostile</span>
-                    <div class="mt-1.5 flex items-center gap-2">
-                      <Toggle on={effect.is_hostile} label="Hostile" onclick={() => (effect.is_hostile = !effect.is_hostile)} />
-                      <span class="text-xs text-zinc-500">{effect.is_hostile ? 'Enemy' : 'Ally'}</span>
-                    </div>
-                  </div>
-                  <div>
                     <span class={label}>Chance (%)</span>
                     <Input
                       bind:value={effect.chance}
@@ -1146,6 +1273,13 @@
                       title="Percent chance the effect lands once the item hits"
                       oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
                     />
+                  </div>
+                  <div>
+                    <span class={label}>Hostile</span>
+                    <div class="mt-1.5 flex items-center gap-2">
+                      <Toggle on={effect.is_hostile} label="Hostile" onclick={() => (effect.is_hostile = !effect.is_hostile)} />
+                      <span class="text-xs text-zinc-500">{effect.is_hostile ? 'Enemy' : 'Ally'}</span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1281,11 +1415,34 @@
   </div>
 {/snippet}
 
+{#snippet effectList(item: InvasionItem, inline = false)}
+  <div class={inline ? 'flex flex-wrap items-center gap-1' : 'flex flex-wrap gap-1'}>
+    {#each item.effects as effect, i (i)}
+      {@const definition = effectOf(effect.key)}
+      <span
+        class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-zinc-800/60 px-1.5 py-0.5 text-[11px] leading-4"
+        title={effectSummary(effect)}
+      >
+        {#if definition?.emoji.raw}
+          <span class="shrink-0 text-[13px] leading-none">{definition.emoji.raw}</span>
+        {:else if definition?.emoji.discord}
+          <Emoji emoji={definition.emoji} size="h-3.5 w-3.5" />
+        {:else}
+          <span class="text-[10px] text-zinc-400">{definition ? titleCase(definition.name) : titleCase(effect.key)}</span>
+        {/if}
+        <span class="tabular-nums {effectColor(effect.key)}">{effectValueText(effect)}</span>
+        {#if effectTurnsText(effect)}<span class="text-[10px] tabular-nums text-zinc-500">{effectTurnsText(effect)}</span>{/if}
+      </span>
+    {/each}
+  </div>
+{/snippet}
+
 {#snippet sidePanel()}
   <Card>
     {#if inspected}
       {@const rarity = rarityOf(inspected.rarity_id)}
       {@const affinity = affinityOf(inspected.affinity_id)}
+      {@const icon = itemIconOf(inspected)}
       <div class="flex items-start justify-between gap-2">
         <SectionTitle icon={Eye} title="Inspect" />
         <Button
@@ -1304,36 +1461,64 @@
 
       <div class="mt-3">
         <p class="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-          <Emoji emoji={rarity?.emoji} />
+          {#if icon}<Emoji emoji={icon} />{/if}
           <span class="truncate">{inspected.name}</span>
         </p>
         <p class="mt-0.5 truncate text-xs text-zinc-500">{inspected.aliases.length ? inspected.aliases.join(', ') : inspected.key}</p>
         <div class="mt-2 flex flex-wrap gap-1.5">
-          {#if rarity}<Badge tone={rarityTone(rarity.id)}>{rarity.name}</Badge>{/if}
+          {#if rarity}<Badge tone="neutral" style={rarityStyle(rarity.id)}>{rarity.name}</Badge>{/if}
           <Badge tone="neutral">{TYPE_LABELS[inspected.type]}</Badge>
           {#if affinity}
             <Badge tone="neutral">
-              <Emoji emoji={affinity.emoji} size="h-3.5 w-3.5" />{titleCase(affinity.name)}
+              <Emoji emoji={affinity.emoji} size="h-3.5 w-3.5" />
             </Badge>
           {/if}
         </div>
+        {#if inspected.effects.length}
+          <div class="mt-3">{@render effectList(inspected, true)}</div>
+        {/if}
       </div>
 
       <div class="mt-4 border-t border-zinc-800/40 pt-3">
-        <div class="flex justify-center">
+        <div class="relative flex justify-center">
+          <div class="absolute right-0 top-0 z-10 flex items-center gap-0.5">
+            {#if radarZoom !== 1}
+              <span class="pr-0.5 text-[10px] tabular-nums text-zinc-500">{radarZoom}×</span>
+            {/if}
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={radarZoomIndex === 0}
+              onclick={() => zoomRadar(-1)}
+              aria-label="Zoom in"
+              title="Zoom in"
+            >
+              <ZoomIn class="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={radarZoomIndex === RADAR_ZOOM_STEPS.length - 1}
+              onclick={() => zoomRadar(1)}
+              aria-label="Zoom out"
+              title="Zoom out"
+            >
+              <ZoomOut class="h-3.5 w-3.5" />
+            </Button>
+          </div>
           <RadarChart
             labels={RADAR_AXES}
             max={radarMax}
             series={radarSeries}
-            format={(value, axis) => (axis === 3 ? `${formatNumber(value)}%` : formatNumber(value))}
+            format={value => (Number.isFinite(value) ? formatNumber(value) : '∞')}
           />
         </div>
       </div>
 
       {#if compareEntries.length > 1}
-        <div class="mt-3 flex flex-wrap gap-x-3 gap-y-1.5">
+        <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-zinc-800/40 pt-3">
           {#each compareEntries as entry (entry.id)}
-            <span class="flex min-w-0 items-center gap-1.5 text-xs text-zinc-400" title={entry.item.name}>
+            <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400" title={entry.item.name}>
               <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current {toneText[entry.tone]}"></span>
               <span class="truncate">{entry.item.name}</span>
             </span>
@@ -1341,23 +1526,29 @@
         </div>
       {/if}
 
-      <div class="mt-4 border-t border-zinc-800/40 pt-1">
-        {#each comparisonRows as row (row.label)}
-          <div class="border-b border-zinc-800/30 py-2 last:border-0">
-            <p class="{label} whitespace-nowrap">{row.label}</p>
-            <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+      <div class={compareEntries.length > 1 ? 'mt-2' : 'mt-4 border-t border-zinc-800/40 pt-3'}>
+        <div class="sidebar-scroll overflow-x-auto">
+          <div
+            class="grid w-max min-w-full items-center"
+            style={`grid-template-columns: max-content repeat(${compareEntries.length}, minmax(3rem, 1fr))`}
+          >
+            {#each comparisonRows as row (row.label)}
+              <span class="sticky left-0 z-10 bg-zinc-900 py-1 pr-3 text-[11px] whitespace-nowrap text-zinc-500" title={row.title}
+                >{row.label}</span
+              >
               {#each row.values as value, i (i)}
                 <span
-                  class="rounded-md px-1.5 py-0.5 text-[11px] tabular-nums {tile[value.tone]} {value.best
-                    ? 'font-semibold brightness-125'
-                    : row.values.length > 1
-                      ? 'brightness-50'
-                      : ''}">{value.text}</span
+                  class="py-1 pl-2 text-right text-[11px] whitespace-nowrap tabular-nums {toneText[value.tone]} {value.best
+                    ? 'font-semibold'
+                    : value.dim
+                      ? 'opacity-60'
+                      : ''}"
+                  title={`${row.title}: ${value.text}`}>{value.text}</span
                 >
               {/each}
-            </div>
+            {/each}
           </div>
-        {/each}
+        </div>
       </div>
 
       {#if isAdmin}
@@ -1397,6 +1588,18 @@
         <div>
           <span class={label}>Type</span>
           <Select bind:value={typeFilter.value} options={TYPE_OPTIONS} placeholder="All types" label="Type filter" class="w-full" />
+        </div>
+        <div>
+          <span class={label}>Effects</span>
+          <Combobox
+            multiple
+            values={selectedEffects}
+            options={effectOptions}
+            placeholder="All effects"
+            label="Effects filter"
+            class="w-full"
+            onchange={next => setEffects(next ?? [])}
+          />
         </div>
 
         <div class="border-t border-zinc-800/40 pt-3">
@@ -1521,9 +1724,9 @@
       {#if items === null}
         <Card flush>
           <TableSkeleton
-            columns={['w-16', 'flex-1', 'w-28', 'w-28', 'w-20', 'w-32', 'w-20', 'w-24', 'w-32']}
-            headings={['#', 'Name', 'Rarity', 'Type', 'Price', 'Element', 'Shop', 'Reward', '']}
-            kinds={['bar', 'text', 'pill', 'bar', 'bar', 'bar', 'pill', 'pill', 'actions']}
+            columns={['w-16', 'flex-1', 'w-24', 'w-20', 'w-36', 'w-40', 'w-32']}
+            headings={['#', 'Name', 'Mana', 'CD', 'Shop', 'Effects', '']}
+            kinds={['bar', 'text', 'bar', 'bar', 'text', 'pill', 'actions']}
             rows={4}
             rowHeight="h-14"
           />
@@ -1548,24 +1751,22 @@
                 <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
                   <th class="{th} w-16">#</th>
                   <th class={th}>Name</th>
-                  <th class="{th} w-28">Rarity</th>
-                  <th class="{th} w-28">Type</th>
-                  <th class="{th} w-20">Price</th>
-                  <th class="{th} w-32">Element</th>
-                  <th class="{th} w-20">Shop</th>
-                  <th class="{th} w-24">Reward</th>
+                  <th class="{th} w-24" title="Mana cost">Mana</th>
+                  <th class="{th} w-20" title="Cooldown">CD</th>
+                  <th class="{th} w-36" title="Rarity, shop price and item type">Shop</th>
+                  <th class="{th} w-40">Effects</th>
                   <th class="{th} w-32"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-zinc-800/30">
                 {#each paged as item, i (item.id)}
                   {@const rarity = rarityOf(item.rarity_id)}
-                  {@const affinity = affinityOf(item.affinity_id)}
+                  {@const icon = itemIconOf(item)}
                   {@const itemCompareTone = compareTone(item.id)}
                   {@const full = Boolean(inspected) && comparedIds.length >= MAX_COMPARE - 1}
                   <tr class="transition-colors {inspectParam.value === item.id ? 'bg-zinc-800/40' : 'hover:bg-zinc-800/30'}">
                     <td class="{cell} text-zinc-500">{(page - 1) * limit + i + 1}</td>
-                    <td class="{cell} text-zinc-200">
+                    <td class={cell}>
                       <button
                         type="button"
                         class="block w-full text-left"
@@ -1574,32 +1775,39 @@
                         title="Inspect"
                       >
                         <span class="flex items-center gap-2 truncate">
-                          <Emoji emoji={rarity?.emoji} />
-                          <span class="truncate">{item.name}</span>
+                          {#if icon}<Emoji emoji={icon} size="h-4 w-4" />{/if}
+                          <span class="truncate text-xs font-semibold text-zinc-100">{item.name}</span>
                         </span>
-                        <span class="block truncate text-xs text-zinc-500">{item.aliases.length ? item.aliases.join(', ') : item.key}</span>
+                        <span class="block truncate text-[11px] text-zinc-500"
+                          >{item.aliases.length ? item.aliases.join(', ') : item.key}</span
+                        >
                       </button>
                     </td>
-                    <td class={cell}
-                      >{#if rarity}<Badge tone={rarityTone(rarity.id)}>{rarity.name}</Badge>{:else}-{/if}</td
-                    >
-                    <td class="{cell} text-zinc-300">{TYPE_LABELS[item.type]}</td>
-                    <td class="{cell} text-zinc-300">{item.price}</td>
-                    <td class="{cell} text-zinc-300">
-                      {#if affinity}
-                        <span class="inline-flex items-center gap-1.5">
-                          <Emoji emoji={affinity.emoji} size="h-3.5 w-3.5" />{affinity.name}
+                    <td class="{cell} tabular-nums {item.mana_cost ? 'text-zinc-200' : 'text-zinc-500'}">{formatNumber(item.mana_cost)}</td>
+                    <td class="{cell} tabular-nums {item.cooldown ? 'text-zinc-200' : 'text-zinc-500'}">{formatNumber(item.cooldown)}</td>
+                    <td class={cell}>
+                      <div class="flex flex-col gap-0.5">
+                        <span class="flex items-center gap-1.5 text-[11px] leading-4">
+                          <span class="truncate font-medium {rarityText(item.rarity_id)}" style={rarityStyle(item.rarity_id)}
+                            >{rarity ? rarity.name : '-'}</span
+                          >
+                          {#if item.is_purchasable}
+                            <span class="text-zinc-700">·</span>
+                            <span class="flex items-center gap-1 tabular-nums text-zinc-300">
+                              <Coins class="h-3 w-3 shrink-0 text-zinc-500" />{formatNumber(item.price)}
+                            </span>
+                          {/if}
                         </span>
-                      {:else}-{/if}
+                        <span class="text-[10px] leading-4 text-zinc-500">{TYPE_LABELS[item.type]}</span>
+                      </div>
                     </td>
-                    <td class={cell}
-                      >{#if item.is_purchasable}<Badge tone="info">For sale</Badge>{:else if item.is_starter}<Badge tone="brand"
-                          >Starter</Badge
-                        >{:else}-{/if}</td
-                    >
-                    <td class={cell}
-                      >{#if item.is_rewardable}<Badge tone="accent">Reward</Badge>{:else}-{/if}</td
-                    >
+                    <td class={cell}>
+                      {#if item.effects.length}
+                        {@render effectList(item)}
+                      {:else}
+                        <span class="text-zinc-500">-</span>
+                      {/if}
+                    </td>
                     <td class="{cell} text-right">
                       <div class="flex justify-end gap-1">
                         <Button

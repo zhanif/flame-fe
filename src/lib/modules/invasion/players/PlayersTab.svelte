@@ -24,7 +24,7 @@
     InvasionSystemKind,
   } from '$lib/api/endpoints';
   import { pageTone } from '$lib/nav';
-  import { label, td, th, tile, toneText, type Tone } from '$lib/ui';
+  import { label, td, th, toneText, type Tone } from '$lib/ui';
   import { onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
   import { toast } from '$lib/stores/toast.svelte';
@@ -111,7 +111,6 @@
   }
 
   const exactNumber = (value: number) => Math.round(value).toLocaleString('en-US');
-  const weightLabel = (weight: number) => `×${Math.round((weight / 100) * 100) / 100}`;
 
   const defaultWeights = (): Record<StatKey, string> => ({
     hp: '100',
@@ -301,20 +300,6 @@
 
   const effectiveLevel = $derived(subject ? levelOf(subject) : 0);
   const levelStat = $derived(subject ? levelStatOf(subject) : null);
-
-  const shownStats = $derived.by(() => {
-    if (!subject || !levelStat) return [];
-    return STAT_FIELDS.map(field => {
-      const weight = weightOf(subject, field.key);
-      return {
-        key: field.key,
-        label: field.label,
-        weight,
-        base: levelStat[field.key],
-        value: Math.round((levelStat[field.key] * weight) / 100),
-      };
-    });
-  });
   const comparePalette = $derived(COMPARE_PALETTE.filter(value => value !== tone()));
 
   function compareTone(id: string): Tone | null {
@@ -353,19 +338,23 @@
 
   const comparisonRows = $derived.by(() => {
     const entries = radarEntries;
-    if (entries.length < 2) return [];
     return STAT_FIELDS.map(field => {
       const raws = entries.map(entry => statValuesOf(entry.player)[STAT_FIELDS.indexOf(field)]);
       const top = Math.max(...raws);
       const leaders = raws.filter(value => value === top).length;
+      const hasLeader = entries.length > 1 && top > 0 && leaders === 1;
       return {
         label: field.label,
-        values: entries.map((entry, i) => ({
-          text: shortNumber(raws[i]),
-          exact: exactNumber(raws[i]),
-          tone: entry.tone,
-          best: leaders === 1 && raws[i] === top,
-        })),
+        values: entries.map((entry, i) => {
+          const weight = weightOf(entry.player, field.key);
+          return {
+            text: shortNumber(raws[i]),
+            hint: `${exactNumber(raws[i])}${weight !== 100 ? ` · weight ${weight}%` : ''}`,
+            tone: entry.tone,
+            best: hasLeader && raws[i] === top,
+            dim: hasLeader && raws[i] !== top,
+          };
+        }),
       };
     });
   });
@@ -560,7 +549,7 @@
     </div>
     <div>
       <span class={label}>Boss kind</span>
-      <div class="mt-1.5 grid gap-2 sm:grid-cols-3">
+      <div class="mt-1.5 grid gap-2 sm:grid-cols-4">
         {#each KIND_OPTIONS as option (option.value)}
           <button
             type="button"
@@ -982,9 +971,9 @@
             </div>
 
             {#if radarEntries.length > 1}
-              <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1.5">
+              <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-zinc-800/40 pt-3">
                 {#each radarEntries as entry (entry.player.id)}
-                  <span class="flex min-w-0 items-center gap-1.5 text-xs text-zinc-400" title={entry.player.name}>
+                  <span class="flex min-w-0 items-center gap-1.5 text-[11px] text-zinc-400" title={entry.player.name}>
                     <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current {toneText[entry.tone]}"></span>
                     <span class="truncate">{entry.player.name}</span>
                   </span>
@@ -992,42 +981,29 @@
               </div>
             {/if}
 
-            <div class="mt-4 border-t border-zinc-800/40 pt-1">
-              {#if radarEntries.length > 1}
-                {#each comparisonRows as row (row.label)}
-                  <div class="border-b border-zinc-800/30 py-2 last:border-0">
-                    <p class="{label} whitespace-nowrap">{row.label}</p>
-                    <div class="mt-1 grid gap-1" style="grid-template-columns: repeat({row.values.length}, minmax(0, 1fr))">
-                      {#each row.values as value, i (i)}
-                        <span
-                          class="truncate rounded-md px-1.5 py-0.5 text-center text-[11px] tabular-nums {tile[value.tone]} {value.best
-                            ? 'font-semibold brightness-125'
-                            : 'brightness-50'}"
-                          title={value.exact}>{value.text}</span
-                        >
-                      {/each}
-                    </div>
-                  </div>
-                {/each}
-              {:else}
-                <div class="grid grid-cols-2 gap-x-4">
-                  {#each shownStats as stat (stat.key)}
-                    <div class="flex items-center justify-between gap-2 border-b border-zinc-800/30 py-2">
-                      <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{stat.label}</span>
-                      <span class="flex items-baseline gap-1.5">
-                        <span
-                          class="text-sm font-semibold tabular-nums text-zinc-100"
-                          title="{exactNumber(stat.base)} base · weight {stat.weight}% = {exactNumber(stat.value)}"
-                          >{shortNumber(stat.value)}</span
-                        >
-                        {#if stat.weight !== 100}
-                          <span class="text-[10px] font-medium text-zinc-500" title="Stat weight">{weightLabel(stat.weight)}</span>
-                        {/if}
-                      </span>
-                    </div>
+            <div class={radarEntries.length > 1 ? 'mt-2' : 'mt-4 border-t border-zinc-800/40 pt-3'}>
+              <div class="sidebar-scroll overflow-x-auto">
+                <div
+                  class="grid w-max min-w-full items-center"
+                  style={`grid-template-columns: max-content repeat(${Math.max(radarEntries.length, 1)}, minmax(3rem, 1fr))`}
+                >
+                  {#each comparisonRows as row (row.label)}
+                    <span class="sticky left-0 z-10 bg-zinc-900 py-1 pr-3 text-[11px] whitespace-nowrap text-zinc-500" title={row.label}
+                      >{row.label}</span
+                    >
+                    {#each row.values as value, i (i)}
+                      <span
+                        class="py-1 pl-2 text-right text-[11px] whitespace-nowrap tabular-nums {toneText[value.tone]} {value.best
+                          ? 'font-semibold'
+                          : value.dim
+                            ? 'opacity-60'
+                            : ''}"
+                        title={`${row.label}: ${value.hint}`}>{value.text}</span
+                      >
+                    {/each}
                   {/each}
                 </div>
-              {/if}
+              </div>
             </div>
           {/if}
         </div>
