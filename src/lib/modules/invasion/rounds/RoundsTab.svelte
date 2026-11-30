@@ -3,6 +3,7 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import ChannelChip from '$lib/components/ChannelChip.svelte';
+  import ConfirmModal from '$lib/components/ConfirmModal.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import Select from '$lib/components/Select.svelte';
@@ -13,12 +14,12 @@
   import { toast } from '$lib/stores/toast.svelte';
   import { label, td, th } from '$lib/ui';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
-  import { ScrollText, SlidersHorizontal, X } from '@lucide/svelte';
+  import { CircleStop, ScrollText, SlidersHorizontal, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
   // The rounds of the invasion. A round is held in a channel or thread, has one kind, and is either
-  // started or finished; the list is read-only and a soft-deleted round never appears.
-  let { guildId }: { guildId: string } = $props();
+  // started or finished; the list is read-only apart from stopping the running round.
+  let { guildId, isAdmin }: { guildId: string; isAdmin: boolean } = $props();
 
   const TYPE_LABELS: Record<InvasionRoundType, string> = {
     raid: 'Raid',
@@ -59,6 +60,8 @@
   let total = $state(0);
   let loaded = $state(false);
   let loading = $state(false);
+  let stopTarget = $state<InvasionRound | null>(null);
+  let stopping = $state(false);
   // The counter drops any page answer the address has already left.
   let request = 0;
 
@@ -91,6 +94,21 @@
 
   function clearFilters() {
     router.setQuery({ type: null, status: null, page: null });
+  }
+
+  async function stopRound() {
+    if (!stopTarget) return;
+    stopping = true;
+    try {
+      const { number } = await api.invasion.stopRound(guildId);
+      stopTarget = null;
+      toast('success', `Round #${number} stopped`, 'Its channel was told the round is over.');
+      await load();
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      stopping = false;
+    }
   }
 
   const when = (ts: string) =>
@@ -129,6 +147,7 @@
                   <th class="{th} w-36">MVP by</th>
                   <th class="{th} w-40">Channel</th>
                   <th class="{th} w-48">Started</th>
+                  <th class="{th} w-12"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-zinc-800/30">
@@ -158,10 +177,24 @@
                       {/if}
                     </td>
                     <td class="{td} text-zinc-400">{when(round.created_at)}</td>
+                    <td class="{td} w-12 text-right">
+                      {#if round.status === 'started'}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={!isAdmin}
+                          title={isAdmin ? 'Stop round' : 'Admins only'}
+                          aria-label="Stop round #{round.number}"
+                          onclick={() => (stopTarget = round)}
+                        >
+                          <CircleStop class="h-3.5 w-3.5" />
+                        </Button>
+                      {/if}
+                    </td>
                   </tr>
                 {:else}
                   <tr>
-                    <td colspan="7" class="px-5 py-12 text-center">
+                    <td colspan="8" class="px-5 py-12 text-center">
                       <p class="text-sm font-semibold text-zinc-300">{filtering ? 'No rounds match' : 'No rounds yet'}</p>
                       <p class="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
                         {filtering
@@ -228,3 +261,18 @@
     </Card>
   </div>
 </div>
+
+<ConfirmModal
+  show={Boolean(stopTarget)}
+  title="Stop round #{stopTarget?.number}?"
+  confirmLabel="Stop round"
+  busyLabel="Stopping…"
+  busy={stopping}
+  onConfirm={stopRound}
+  onClose={() => (stopTarget = null)}
+>
+  <p>
+    The round is marked finished and its channel is told the round is over. Nobody can take a turn in it afterwards; starting a new round is
+    a separate step.
+  </p>
+</ConfirmModal>

@@ -111,6 +111,8 @@
 
   let saving = $state(false);
   let punishChance = $state(untrack(() => String(config.punish_chance)));
+  let doubleThreshold = $state(untrack(() => String(config.double_turn_agility_threshold)));
+  let doubleChance = $state(untrack(() => String(config.double_turn_chance)));
   let side = $state<SideKey>('user');
   let draft = $state(untrack(() => draftOf(config.passive_regen)));
   let tiers = $state(untrack(() => tierDrafts(config.fatigue_penalties)));
@@ -132,12 +134,23 @@
   );
   const dirty = $derived(
     chance() !== config.punish_chance ||
+      threshold() !== config.double_turn_agility_threshold ||
+      doubleTurnChance() !== config.double_turn_chance ||
       JSON.stringify(parsed) !== JSON.stringify(config.passive_regen) ||
       JSON.stringify(parsedTiers) !== JSON.stringify(config.fatigue_penalties),
   );
 
   function chance(): number {
     return Math.min(100, Number(punishChance) || 0);
+  }
+
+  // The lead is a percent of the enemy's agility; 100 needs no lead, 125 means 25% faster.
+  function threshold(): number {
+    return Math.min(1000, Math.max(100, Math.round(Number(doubleThreshold) || 0)));
+  }
+
+  function doubleTurnChance(): number {
+    return Math.min(100, Math.max(0, Math.round(Number(doubleChance) || 0)));
   }
 
   function modeOf(stat: StatField): InvasionRegenMode {
@@ -233,10 +246,14 @@
         starting_coins: config.starting_coins,
         alias_threshold: config.alias_threshold,
         punish_chance: chance(),
+        double_turn_agility_threshold: threshold(),
+        double_turn_chance: doubleTurnChance(),
         passive_regen: parsed,
         fatigue_penalties: parsedTiers,
       });
       punishChance = String(next.punish_chance);
+      doubleThreshold = String(next.double_turn_agility_threshold);
+      doubleChance = String(next.double_turn_chance);
       draft = draftOf(next.passive_regen);
       tiers = tierDrafts(next.fatigue_penalties);
       onSaved(next);
@@ -366,6 +383,52 @@
       <p class="mt-1.5 text-xs text-zinc-500">
         Chance a message that names no item costs a free hit. 0 turns it off, 100 punishes every one.
       </p>
+    </section>
+
+    <section class="py-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle icon={Zap} title="Double turns" />
+      </div>
+      <p class="mt-1.5 text-xs text-zinc-500">
+        A fighter fast enough to reach the agility lead rolls the chance to act again. The extra action is taken on its next message, and
+        the enemy still answers once after it.
+      </p>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Agility lead (%)</span>
+          <div class="mt-2 flex items-center gap-2">
+            <Input
+              bind:value={doubleThreshold}
+              inputmode="numeric"
+              maxlength={4}
+              placeholder="125"
+              aria-label="Double turn agility lead"
+              oninput={restrictTo(onlyDigits, value => (doubleThreshold = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+            <span class="shrink-0 text-xs font-medium text-zinc-500">% of the enemy</span>
+          </div>
+          <p class="mt-1.5 text-[11px] text-zinc-500">{Math.max(0, threshold() - 100)}% faster than the enemy.</p>
+        </div>
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Chance (%)</span>
+          <div class="mt-2 flex items-center gap-2">
+            <Input
+              bind:value={doubleChance}
+              inputmode="numeric"
+              maxlength={3}
+              placeholder="25"
+              aria-label="Double turn chance"
+              oninput={restrictTo(onlyDigits, value => (doubleChance = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+            <span class="shrink-0 text-xs font-medium text-zinc-500">roll</span>
+          </div>
+          <p class="mt-1.5 text-[11px] text-zinc-500">0 turns it off, 100 grants it every time.</p>
+        </div>
+      </div>
     </section>
 
     <section class="py-5">

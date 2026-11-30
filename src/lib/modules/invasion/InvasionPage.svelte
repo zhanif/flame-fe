@@ -71,7 +71,7 @@
   {:else if tab === 'items'}
     <ItemsTab {guildId} {isAdmin} />
   {:else if tab === 'rounds'}
-    <RoundsTab {guildId} />
+    <RoundsTab {guildId} {isAdmin} />
   {:else if tab === 'players'}
     <PlayersTab {guildId} {config} {isAdmin} />
   {:else if tab === 'transactions'}

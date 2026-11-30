@@ -18,6 +18,7 @@ export const EFFECT_TYPE_LABELS: Record<InvasionEffectType, string> = {
 export const EFFECT_DOMAIN_LABELS: Record<InvasionEffectDomain, string> = {
   defensive: 'Defensive',
   offensive: 'Offensive',
+  recovery: 'Recovery',
   perception: 'Perception',
   amplifier: 'Amplifier',
   debilitator: 'Debilitator',

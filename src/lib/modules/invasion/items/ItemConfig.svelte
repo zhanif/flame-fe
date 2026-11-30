@@ -26,7 +26,12 @@
   import AttachmentModal from '$lib/components/AttachmentModal.svelte';
   import ItemConfigSkeleton from '$lib/modules/invasion/items/ItemConfigSkeleton.svelte';
   import { itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
-  import { EFFECT_DOMAIN_LABELS, EFFECT_STACKING_LABELS, EFFECT_TYPE_LABELS } from '$lib/modules/invasion/items/effect-labels';
+  import {
+    EFFECT_DOMAIN_LABELS,
+    EFFECT_STACKING_LABELS,
+    EFFECT_TYPE_LABELS,
+    EFFECT_VALUE_TYPE_LABELS,
+  } from '$lib/modules/invasion/items/effect-labels';
   import { pageTone } from '$lib/nav';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
@@ -136,6 +141,7 @@
   const DOMAIN_TONES: Record<InvasionEffectDomain, BadgeTone> = {
     defensive: 'sky',
     offensive: 'danger',
+    recovery: 'green',
     perception: 'violet',
     amplifier: 'emerald',
     debilitator: 'amber',
@@ -1017,7 +1023,13 @@
                     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {@render effectFact('Value', valueLabel(row))}
                       {@render effectFact('Unit', row.unit)}
+                      {@render effectFact(
+                        'Accepts',
+                        row.default_allowed_value_types.map(type => EFFECT_VALUE_TYPE_LABELS[type]).join(' or '),
+                      )}
+                      {@render effectFact('Maximum', row.default_max_value === null ? 'No ceiling' : String(row.default_max_value))}
                       {@render effectFact('Duration', turnsLabel(row.default_turns))}
+                      {@render effectFact('Turn range', `${row.default_turn_range.min}–${row.default_turn_range.max}`)}
                       {@render effectFact(
                         'Reach',
                         `${SHORT_TARGET_LABELS[row.default_target]} · ${row.default_is_hostile ? 'Hostile' : 'Friendly'}`,

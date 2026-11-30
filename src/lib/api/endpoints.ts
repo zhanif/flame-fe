@@ -822,6 +822,10 @@ export interface InvasionConfig {
   starting_coins: number;
   alias_threshold: number;
   punish_chance: number;
+  /** How much faster, as a percent of the enemy's agility, a fighter must be to earn an extra action. */
+  double_turn_agility_threshold: number;
+  /** Percent chance (0-100) that an eligible fighter earns its extra action. */
+  double_turn_chance: number;
   passive_regen: InvasionPassiveRegen;
   /** The fatigue thresholds and their penalties, low to high. */
   fatigue_penalties: InvasionFatigueTier[];
@@ -875,6 +879,7 @@ export type InvasionEffectType = 'instant_self' | 'instant_target' | 'buff' | 'd
 export type InvasionEffectDomain =
   | 'defensive'
   | 'offensive'
+  | 'recovery'
   | 'perception'
   | 'amplifier'
   | 'debilitator'
@@ -941,8 +946,14 @@ export interface InvasionItemEffect {
   domain: InvasionEffectDomain;
   stacking_type: InvasionEffectStacking;
   default_turns: number | null;
+  /** The turns an item reference may give this effect; a reference outside it is refused when saved. */
+  default_turn_range: { min: number; max: number };
   default_value: number;
   default_value_type: InvasionEffectValueType;
+  /** The largest value an item reference may give this effect. Null means no ceiling. */
+  default_max_value: number | null;
+  /** The value types an item reference may use for this effect. */
+  default_allowed_value_types: InvasionEffectValueType[];
   /** What a new item reference starts with. */
   default_target: InvasionEffectTarget;
   /** Whether a new item reference aims at an enemy. */
@@ -1310,6 +1321,7 @@ export const api = {
       apiCall<{ rounds: InvasionRound[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/rounds?page=${query.page}&limit=${query.limit}${query.type ? `&type=${query.type}` : ''}${query.status ? `&status=${query.status}` : ''}`,
       ),
+    stopRound: (guildId: string) => apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/stop`, 'POST'),
     grantPlayerItem: (guildId: string, id: string, input: { item_id: string; quantity: number }) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`, 'POST', input),
     saveConfig: (guildId: string, patch: Record<string, unknown>) =>

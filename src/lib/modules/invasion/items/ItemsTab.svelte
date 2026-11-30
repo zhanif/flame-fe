@@ -85,7 +85,6 @@
     material: 'Material',
   };
   const TYPE_OPTIONS = (Object.keys(TYPE_LABELS) as InvasionItemType[]).map(value => ({ value, label: TYPE_LABELS[value] }));
-  const VALUE_TYPES = labelOptions(EFFECT_VALUE_TYPE_LABELS);
   const TARGET_OPTIONS = labelOptions(EFFECT_TARGET_LABELS);
   const RESET_OPTIONS = [
     { value: 'daily', label: 'Daily' },
@@ -175,6 +174,21 @@
   const rarityOf = (id: string | null) => defs?.rarities.find(rarity => rarity.id === id) ?? null;
   const affinityOf = (id: string | null) => defs?.affinities.find(affinity => affinity.id === id) ?? null;
   const effectOf = (key: string) => defs?.effects.find(effect => effect.key === key) ?? null;
+  // A value type an effect does not accept is never offered; a stored one from before the guard is kept
+  // visible so it is not silently changed, and the save explains what is wrong.
+  const valueTypesOf = (key: string, current: InvasionEffectValueType) => {
+    const allowed = effectOf(key)?.default_allowed_value_types;
+    const options = labelOptions(EFFECT_VALUE_TYPE_LABELS).filter(option => !allowed || allowed.includes(option.value));
+    if (!options.some(option => option.value === current)) options.unshift({ value: current, label: EFFECT_VALUE_TYPE_LABELS[current] });
+    return options;
+  };
+  const maxValueOf = (key: string): number | null => effectOf(key)?.default_max_value ?? null;
+  const turnRangeOf = (key: string): { min: number; max: number } => effectOf(key)?.default_turn_range ?? { min: 1, max: 999 };
+  const outsideTurnRange = (effect: { key: string; lasting_turns: string }) => {
+    const range = turnRangeOf(effect.key);
+    const turns = Number(effect.lasting_turns);
+    return Number.isFinite(turns) && (turns < range.min || turns > range.max);
+  };
 
   const rarityTone = (id: string | null): 'neutral' | Tone => {
     const index = defs?.rarities.findIndex(rarity => rarity.id === id) ?? -1;
@@ -1070,7 +1084,13 @@
                 <div class="grid gap-3 border-t border-zinc-800/50 px-3 py-3 sm:grid-cols-2 lg:grid-cols-3">
                   <div>
                     <span class={label}>Value type</span>
-                    <Select bind:value={effect.value_type} options={VALUE_TYPES} label="Value type" empty={false} class="w-full" />
+                    <Select
+                      bind:value={effect.value_type}
+                      options={valueTypesOf(effect.key, effect.value_type)}
+                      label="Value type"
+                      empty={false}
+                      class="w-full"
+                    />
                   </div>
                   <div>
                     <span class={label}>Value</span>
@@ -1081,6 +1101,11 @@
                       aria-label="Effect value"
                       oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
                     />
+                    {#if maxValueOf(effect.key) !== null}
+                      <p class="mt-1 text-xs {Number(effect.value) > (maxValueOf(effect.key) ?? 0) ? 'text-red-400' : 'text-zinc-500'}">
+                        Most {maxValueOf(effect.key)?.toLocaleString()}
+                      </p>
+                    {/if}
                   </div>
                   <div>
                     <span class={label}>Turns</span>
@@ -1094,6 +1119,10 @@
                     />
                     {#if Number(effect.lasting_turns) === 0}
                       <p class="mt-1 text-xs text-zinc-500">Permanent</p>
+                    {:else}
+                      <p class="mt-1 text-xs {outsideTurnRange(effect) ? 'text-red-400' : 'text-zinc-500'}">
+                        {turnRangeOf(effect.key).min}–{turnRangeOf(effect.key).max} turns
+                      </p>
                     {/if}
                   </div>
                   <div>
