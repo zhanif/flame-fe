@@ -49,6 +49,7 @@
     Sparkles,
     Trash2,
     X,
+    Zap,
   } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { onMount, untrack } from 'svelte';
@@ -191,6 +192,37 @@
   let rShopReset = $state('');
   let rRewardChance = $state('0');
 
+  // What using an item of the rarity costs in stamina, one box per kind of user.
+  const STAMINA_SIDES = [
+    { key: 'user', label: 'Member' },
+    { key: 'mission', label: 'Mission' },
+    { key: 'challenge', label: 'Challenge' },
+    { key: 'training', label: 'Training' },
+    { key: 'raid', label: 'Raid' },
+  ] as const;
+
+  type StaminaKey = (typeof STAMINA_SIDES)[number]['key'];
+
+  const emptyStamina = (): Record<StaminaKey, string> => ({
+    user: '0',
+    mission: '0',
+    challenge: '0',
+    training: '0',
+    raid: '0',
+  });
+
+  let rStamina = $state(emptyStamina());
+
+  const staminaInput = () => ({
+    user: Number(rStamina.user) || 0,
+    system: {
+      mission: Number(rStamina.mission) || 0,
+      challenge: Number(rStamina.challenge) || 0,
+      training: Number(rStamina.training) || 0,
+      raid: Number(rStamina.raid) || 0,
+    },
+  });
+
   let aName = $state('');
   let aComposite: string[] = $state([]);
 
@@ -288,6 +320,7 @@
         default_shop_stocks: row.default_shop_stocks,
         default_shop_reset: row.default_shop_reset,
         default_reward_chance: row.default_reward_chance,
+        stamina_consumption: row.stamina_consumption,
       });
     } else if (editKind === 'affinity') {
       const row = affinities.find(entry => entry.id === editId);
@@ -359,6 +392,7 @@
     rShopStocks = '';
     rShopReset = '';
     rRewardChance = '0';
+    rStamina = emptyStamina();
     emoji = emptyEmoji();
     metaParam.value = 'new:rarity';
   }
@@ -373,6 +407,13 @@
     rShopStocks = row.default_shop_stocks === null ? '' : String(row.default_shop_stocks);
     rShopReset = row.default_shop_reset ?? '';
     rRewardChance = String(row.default_reward_chance);
+    rStamina = {
+      user: String(row.stamina_consumption?.user ?? 0),
+      mission: String(row.stamina_consumption?.system?.mission ?? 0),
+      challenge: String(row.stamina_consumption?.system?.challenge ?? 0),
+      training: String(row.stamina_consumption?.system?.training ?? 0),
+      raid: String(row.stamina_consumption?.system?.raid ?? 0),
+    };
     emoji = emojiToDraft(row.emoji);
     metaParam.value = row.id;
   }
@@ -480,6 +521,7 @@
           default_shop_stocks: rShopStocks === '' ? null : Number(rShopStocks),
           default_shop_reset: (rShopReset || null) as InvasionShopResetType | null,
           default_reward_chance: Number(rRewardChance) || 0,
+          stamina_consumption: staminaInput(),
         };
         if (editId) await api.invasion.updateRarity(guildId, editId, input);
         else await api.invasion.createRarity(guildId, input);
@@ -663,6 +705,30 @@
           oninput={restrictTo(onlyDecimal, v => (rRewardChance = v))}
         />
       </div>
+    </div>
+  </div>
+
+  <div class="mt-4 border-t border-zinc-800/40 pt-4">
+    <div class="flex items-center gap-2">
+      <Zap class="h-4 w-4 {toneText[tone()]}" />
+      <p class="{caps} text-zinc-300">Stamina consumption</p>
+    </div>
+    <p class="mt-1 text-xs text-zinc-500">
+      What using an item of this rarity costs in stamina. A member and each kind of system player can pay a different amount; 0 costs none.
+    </p>
+    <div class="mt-3 grid gap-4 sm:grid-cols-3">
+      {#each STAMINA_SIDES as staminaSide (staminaSide.key)}
+        <div>
+          <span class={label}>{staminaSide.label}</span>
+          <Input
+            bind:value={rStamina[staminaSide.key]}
+            inputmode="numeric"
+            maxlength={3}
+            aria-label="{staminaSide.label} stamina cost"
+            oninput={restrictTo(onlyDigits, v => (rStamina[staminaSide.key] = v))}
+          />
+        </div>
+      {/each}
     </div>
   </div>
 

@@ -21,6 +21,7 @@
     InvasionPlayerLevelStat,
     InvasionPlayerStatWeight,
     InvasionPlayerType,
+    InvasionSystemKind,
   } from '$lib/api/endpoints';
   import { pageTone } from '$lib/nav';
   import { label, td, th, tile, toneText, type Tone } from '$lib/ui';
@@ -68,6 +69,24 @@
     { value: 'user', label: 'Users' },
     { value: 'system', label: 'System' },
   ];
+
+  // A system player stands in for one of three fights. The tone and the badge are what the table shows,
+  // so a boss's kind reads at a glance.
+  const KIND_OPTIONS: {
+    value: InvasionSystemKind;
+    label: string;
+    hint: string;
+    tone: 'success' | 'warning' | 'info' | 'danger';
+    dot: string;
+  }[] = [
+    { value: 'mission', label: 'Mission', hint: 'A story opponent', tone: 'success', dot: 'bg-emerald-400' },
+    { value: 'challenge', label: 'Challenge', hint: 'A harder duel', tone: 'warning', dot: 'bg-amber-400' },
+    { value: 'training', label: 'Training', hint: 'A practice fight', tone: 'info', dot: 'bg-sky-400' },
+    { value: 'raid', label: 'Raid', hint: 'A guild-wide boss', tone: 'danger', dot: 'bg-red-400' },
+  ];
+
+  const kindOf = (player: InvasionPlayer) =>
+    KIND_OPTIONS.find(option => option.value === (player.system_kind ?? 'raid')) ?? KIND_OPTIONS[3];
 
   // The selected player keeps the page tone; the compared ones cycle through a fixed palette so every
   // line on the radar and every value in the comparison keeps the same color.
@@ -154,6 +173,7 @@
   let formTarget = $state<InvasionPlayer | null>(null);
   let botName = $state('');
   let botLevel = $state('1');
+  let botKind = $state<InvasionSystemKind>('raid');
   let botWeights = $state<Record<StatKey, string>>(defaultWeights());
   let saving = $state(false);
 
@@ -374,6 +394,7 @@
     formTarget = null;
     botName = '';
     botLevel = '1';
+    botKind = 'raid';
     botWeights = defaultWeights();
     adding = true;
   }
@@ -382,6 +403,7 @@
     formTarget = player;
     botName = player.name;
     botLevel = String(player.level);
+    botKind = player.system_kind ?? 'raid';
     botWeights = {
       hp: String(weightOf(player, 'hp')),
       mana: String(weightOf(player, 'mana')),
@@ -413,7 +435,7 @@
         const text = botWeights[field.key];
         stat_weight[field.key] = text === '' ? 100 : Number(text);
       }
-      const input = { name: botName.trim(), level: Number(botLevel), stat_weight };
+      const input = { name: botName.trim(), level: Number(botLevel), stat_weight, system_kind: botKind };
       const saved = editing
         ? await api.invasion.updateSystemPlayer(guildId, editing.id, input)
         : await api.invasion.addSystemPlayer(guildId, input);
@@ -536,26 +558,43 @@
       <span class={label}>Name</span>
       <Input bind:value={botName} maxlength={100} placeholder="Opponent name" aria-label="System player name" disabled={saving} />
     </div>
-    <div class="grid gap-4 sm:grid-cols-2">
-      <div>
-        <span class={label}>Type</span>
-        <Select value="system" options={[{ value: 'system', label: 'System' }]} empty={false} label="Player type" class="w-full" disabled />
+    <div>
+      <span class={label}>Boss kind</span>
+      <div class="mt-1.5 grid gap-2 sm:grid-cols-3">
+        {#each KIND_OPTIONS as option (option.value)}
+          <button
+            type="button"
+            onclick={() => (botKind = option.value)}
+            disabled={saving}
+            aria-pressed={botKind === option.value}
+            class="rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 {botKind ===
+            option.value
+              ? 'border-orange-500/50 bg-orange-500/10'
+              : 'border-zinc-800/60 bg-zinc-800/20 hover:border-zinc-700 hover:bg-zinc-800/40'}"
+          >
+            <span class="flex items-center gap-1.5">
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full {option.dot}"></span>
+              <span class="text-xs font-semibold text-zinc-100">{option.label}</span>
+            </span>
+            <span class="mt-0.5 block text-[11px] leading-relaxed text-zinc-500">{option.hint}</span>
+          </button>
+        {/each}
       </div>
-      <div>
-        <span class={label}>Level</span>
-        <Input
-          bind:value={botLevel}
-          inputmode="numeric"
-          maxlength={4}
-          placeholder="1"
-          oninput={restrictTo(onlyDigits, value => (botLevel = value))}
-          aria-label="System player level"
-          disabled={saving}
-        />
-        {#if !botLevelValid}
-          <p class="mt-1.5 text-[11px] text-red-400">1 to {MAX_LEVEL}, whole numbers only.</p>
-        {/if}
-      </div>
+    </div>
+    <div class="max-w-[10rem]">
+      <span class={label}>Level</span>
+      <Input
+        bind:value={botLevel}
+        inputmode="numeric"
+        maxlength={4}
+        placeholder="1"
+        oninput={restrictTo(onlyDigits, value => (botLevel = value))}
+        aria-label="System player level"
+        disabled={saving}
+      />
+      {#if !botLevelValid}
+        <p class="mt-1.5 text-[11px] text-red-400">1 to {MAX_LEVEL}, whole numbers only.</p>
+      {/if}
     </div>
 
     <div class="border-t border-zinc-800/40 pt-3">
@@ -718,7 +757,7 @@
                         {#if player.type === 'user'}
                           <Badge tone="success">User</Badge>
                         {:else}
-                          <Badge tone="neutral">System</Badge>
+                          <Badge tone={kindOf(player).tone}>{kindOf(player).label}</Badge>
                         {/if}
                       </td>
                       <td class="{td} text-zinc-300">{levelOf(player)}</td>
@@ -842,8 +881,11 @@
                                           </td>
                                           <td class={td}><Badge tone="neutral">{titleCase(item.type)}</Badge></td>
                                           <td class="{td} text-zinc-300">{item.level}</td>
-                                          <td class="{td} text-right tabular-nums text-zinc-300">×{item.count}</td>
-                                          <td class="{td} text-right tabular-nums text-zinc-400">{item.remaining_uses}</td>
+                                          <td class="{td} text-right tabular-nums text-zinc-300">{item.counted ? `×${item.count}` : '—'}</td
+                                          >
+                                          <td class="{td} text-right tabular-nums text-zinc-400"
+                                            >{item.depreciating ? item.remaining_uses : '—'}</td
+                                          >
                                         </tr>
                                       {:else}
                                         <tr>
@@ -914,6 +956,9 @@
 
         <div class="mt-2 flex flex-wrap gap-1.5">
           <Badge tone={subject.type === 'user' ? 'success' : 'neutral'}>{subject.type === 'user' ? 'User' : 'System'}</Badge>
+          {#if subject.type === 'system'}
+            <Badge tone={kindOf(subject).tone}>{kindOf(subject).label} boss</Badge>
+          {/if}
           <Badge tone="neutral">Level {effectiveLevel}</Badge>
           {#if config}
             <Badge tone="info">{config.player_levelling_mode === 'schema' ? 'Server schema' : 'Built in'}</Badge>

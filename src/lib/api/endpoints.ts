@@ -695,6 +695,9 @@ export interface InvasionPlayerLevelStat {
 
 export type InvasionPlayerType = 'user' | 'system';
 
+/** What a system player stands in for. A member never has one. */
+export type InvasionSystemKind = 'mission' | 'challenge' | 'training' | 'raid';
+
 /** Per-stat percentages of the level's own value: 100 keeps it, 0 removes the stat. Missing means 100. */
 export interface InvasionPlayerStatWeight {
   hp?: number;
@@ -713,6 +716,7 @@ export interface InvasionPlayer {
   name: string;
   avatar_url: string | null;
   type: InvasionPlayerType;
+  system_kind: InvasionSystemKind | null;
   coins: number;
   level: number;
   guild_level: number | null;
@@ -779,8 +783,31 @@ export interface InvasionPlayerItem {
   rarity_id: string | null;
   count: number;
   remaining_uses: number;
+  /** Whether using it spends a use: a tool or a consumable. */
+  depreciating: boolean;
+  /** Whether the inventory counts the copies held: every type but a technique. */
+  counted: boolean;
   level: number;
   created_at: string;
+}
+
+/** What hitting a fatigue threshold does to a strike: `damage_*` scale the blow, `self_*` make the
+ *  exhausted attacker take a share of the strike's full damage as recoil. */
+export type InvasionFatiguePenalty = 'damage_trisect' | 'damage_halve' | 'damage_null' | 'self_trisect' | 'self_halve' | 'self_full';
+
+export const INVASION_FATIGUE_PENALTIES: InvasionFatiguePenalty[] = [
+  'damage_trisect',
+  'damage_halve',
+  'damage_null',
+  'self_trisect',
+  'self_halve',
+  'self_full',
+];
+
+/** One fatigue threshold and what a fighter at or above it suffers. */
+export interface InvasionFatigueTier {
+  threshold: number;
+  penalties: InvasionFatiguePenalty[];
 }
 
 export interface InvasionConfig {
@@ -795,7 +822,46 @@ export interface InvasionConfig {
   starting_coins: number;
   alias_threshold: number;
   punish_chance: number;
+  passive_regen: InvasionPassiveRegen;
+  /** The fatigue thresholds and their penalties, low to high. */
+  fatigue_penalties: InvasionFatigueTier[];
   warnings: string[];
+}
+
+/** How a passive recovery reads its value: a percentage of the stat's maximum, or a flat amount. */
+export type InvasionRegenMode = 'percent' | 'flat';
+
+/** What one side of a fight recovers at the end of a turn. Stamina is a percentage of its 100-point cap. */
+export interface InvasionRegenSide {
+  hp_mode: InvasionRegenMode;
+  hp_value: number;
+  hp_capped: number;
+  mana_mode: InvasionRegenMode;
+  mana_value: number;
+  mana_capped: number;
+  stamina_value: number;
+  stamina_capped: number;
+}
+
+/** A system player's recovery, one per kind of fight it stands in for. */
+export type InvasionRegenSystem = Record<InvasionSystemKind, InvasionRegenSide>;
+
+/** Passive recovery split by who the fighter is. */
+export interface InvasionPassiveRegen {
+  user: InvasionRegenSide;
+  system: InvasionRegenSystem;
+}
+
+/** What using an item of a rarity costs in stamina, split by who uses it. */
+export interface InvasionStaminaCost {
+  user: number;
+  system: Record<InvasionSystemKind, number>;
+}
+
+/** A partial stamina cost, as a small patch sends it. */
+export interface InvasionStaminaCostPatch {
+  user?: number;
+  system?: Partial<Record<InvasionSystemKind, number>>;
 }
 
 export interface InvasionEmoji {
@@ -852,6 +918,8 @@ export interface InvasionRarity {
   default_shop_stocks: number | null;
   default_shop_reset: InvasionShopResetType | null;
   default_reward_chance: number;
+  /** What using an item of this rarity costs in stamina, per kind of user. */
+  stamina_consumption: InvasionStaminaCost;
   created_at: string;
   updated_at: string;
 }
@@ -962,6 +1030,7 @@ export interface InvasionRarityInput {
   default_shop_stocks?: number | null;
   default_shop_reset?: InvasionShopResetType | null;
   default_reward_chance?: number;
+  stamina_consumption?: InvasionStaminaCostPatch;
 }
 
 export interface InvasionAffinityInput {
@@ -1221,10 +1290,15 @@ export const api = {
       apiCall<{ players: InvasionPlayer[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/players?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
       ),
-    addSystemPlayer: (guildId: string, input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight }) =>
-      apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
-    updateSystemPlayer: (guildId: string, id: string, input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight }) =>
-      apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}`, 'PUT', input),
+    addSystemPlayer: (
+      guildId: string,
+      input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight; system_kind?: InvasionSystemKind },
+    ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
+    updateSystemPlayer: (
+      guildId: string,
+      id: string,
+      input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight; system_kind?: InvasionSystemKind },
+    ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}`, 'PUT', input),
     removePlayer: (guildId: string, id: string) => apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/${id}`, 'DELETE'),
     playerItems: (guildId: string, id: string) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`),
