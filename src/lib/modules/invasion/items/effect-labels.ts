@@ -22,6 +22,7 @@ export const EFFECT_DOMAIN_LABELS: Record<InvasionEffectDomain, string> = {
   perception: 'Perception',
   amplifier: 'Amplifier',
   debilitator: 'Debilitator',
+  infection: 'Infection',
   control: 'Control',
   cleanser: 'Cleanser',
   denial: 'Denial',
@@ -51,6 +52,13 @@ export const EFFECT_VALUE_TYPE_LABELS: Record<InvasionEffectValueType, string> =
   multiplier: 'Multiplier',
 };
 
+/** The one-character mark a value type is read by, beside its input or in a measure chip. */
+export const EFFECT_VALUE_TYPE_MARKS: Record<InvasionEffectValueType, string> = {
+  number: '#',
+  percent: '%',
+  multiplier: '×',
+};
+
 /** The severity order an item's icon follows when it has no element: its highest-domain effect wins, so a
  *  spear that also shields still reads as a spear. Same order the bot resolves its battle icon with. */
 export const EFFECT_DOMAIN_ORDER: InvasionEffectDomain[] = [
@@ -60,6 +68,7 @@ export const EFFECT_DOMAIN_ORDER: InvasionEffectDomain[] = [
   'perception',
   'amplifier',
   'debilitator',
+  'infection',
   'control',
   'cleanser',
   'denial',

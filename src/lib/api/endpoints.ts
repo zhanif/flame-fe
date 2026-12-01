@@ -883,6 +883,7 @@ export type InvasionEffectDomain =
   | 'perception'
   | 'amplifier'
   | 'debilitator'
+  | 'infection'
   | 'control'
   | 'cleanser'
   | 'denial'
@@ -931,6 +932,15 @@ export interface InvasionRarity {
 
 export type InvasionEffectTarget = 'single' | 'aoe' | 'all';
 
+/** One way an effect's value may be read: what a new reference starts with, the smallest and largest it may
+ *  take, and the measure it is written in. */
+export interface InvasionEffectValue {
+  value: number;
+  min: number;
+  max: number;
+  type: InvasionEffectValueType;
+}
+
 /** An effect definition. It is a code constant shared by every guild; only the emoji it shows is this
  *  server's own. */
 export interface InvasionItemEffect {
@@ -948,12 +958,9 @@ export interface InvasionItemEffect {
   default_turns: number | null;
   /** The turns an item reference may give this effect; a reference outside it is refused when saved. */
   default_turn_range: { min: number; max: number };
-  default_value: number;
-  default_value_type: InvasionEffectValueType;
-  /** The largest value an item reference may give this effect. Null means no ceiling. */
-  default_max_value: number | null;
-  /** The value types an item reference may use for this effect. */
-  default_allowed_value_types: InvasionEffectValueType[];
+  /** Every way an item reference may read this effect's value, one entry per measure. The first entry is
+   *  what a new reference starts with. */
+  default_values: InvasionEffectValue[];
   /** What a new item reference starts with. */
   default_target: InvasionEffectTarget;
   /** Whether a new item reference aims at an enemy. */

@@ -23,6 +23,7 @@
     EFFECT_TARGET_LABELS,
     EFFECT_TYPE_LABELS,
     EFFECT_VALUE_TYPE_LABELS,
+    EFFECT_VALUE_TYPE_MARKS,
     labelOptions,
   } from '$lib/modules/invasion/items/effect-labels';
   import { emojiTint } from '$lib/modules/invasion/items/emoji-tint.svelte';
@@ -220,23 +221,30 @@
   // A value type an effect does not accept is never offered; a stored one from before the guard is kept
   // visible so it is not silently changed, and the save explains what is wrong.
   const valueTypesOf = (key: string, current: InvasionEffectValueType) => {
-    const allowed = effectOf(key)?.default_allowed_value_types;
-    const options = labelOptions(EFFECT_VALUE_TYPE_LABELS).filter(option => !allowed || allowed.includes(option.value));
+    const values = effectOf(key)?.default_values ?? [];
+    const options = labelOptions(EFFECT_VALUE_TYPE_LABELS).filter(
+      option => !values.length || values.some(entry => entry.type === option.value),
+    );
     if (!options.some(option => option.value === current)) options.unshift({ value: current, label: EFFECT_VALUE_TYPE_LABELS[current] });
     return options;
   };
-  const maxValueOf = (key: string): number | null => effectOf(key)?.default_max_value ?? null;
+  const valueEntryOf = (key: string, valueType: InvasionEffectValueType) => {
+    const values = effectOf(key)?.default_values ?? [];
+    return values.find(value => value.type === valueType) ?? values[0] ?? null;
+  };
+  // Each measure an effect accepts carries its own ceiling (life steal tops out at 10% while its flat value
+  // has no practical limit), so the limit follows the measure the reference is written in.
+  const maxValueOf = (key: string, valueType: InvasionEffectValueType): number | null => valueEntryOf(key, valueType)?.max ?? null;
   // What an effect's value can be measured in, written out for the mark's tooltip: a one-measure effect must
   // not look like a switch that does nothing.
   const valueTypeSupport = (key: string): string => {
-    const labels = (effectOf(key)?.default_allowed_value_types ?? []).map(type => EFFECT_VALUE_TYPE_LABELS[type]);
+    const labels = (effectOf(key)?.default_values ?? []).map(entry => EFFECT_VALUE_TYPE_LABELS[entry.type]);
     if (!labels.length) return 'Any measure';
     if (labels.length === 1) return `${labels[0]} only`;
     return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
   };
   // Number, percent and multiplier write the same figure with a different mark in front of it, so the
   // type is the value field's own prefix: one click cycles it and the tooltip names what comes next.
-  const VALUE_TYPE_MARKS: Record<InvasionEffectValueType, string> = { number: '#', percent: '%', multiplier: '×' };
   const nextValueType = (effect: { key: string; value_type: InvasionEffectValueType }) => {
     const options = valueTypesOf(effect.key, effect.value_type);
     return options[(options.findIndex(option => option.value === effect.value_type) + 1) % options.length];
@@ -562,8 +570,10 @@
   // A broken limit is the only line this editor adds under its controls: the ceiling and the turn range
   // otherwise live in the tooltips, so a correct effect stays one row.
   const effectProblem = (ref: (typeof effects)[number]) => {
-    const max = maxValueOf(ref.key);
-    if (max !== null && Number(ref.value) > max) return `Value is above ${max.toLocaleString()}`;
+    const entry = valueEntryOf(ref.key, ref.value_type);
+    const value = Number(ref.value);
+    if (entry && Number.isFinite(value) && value > entry.max) return `Value is above ${entry.max.toLocaleString()}`;
+    if (entry && Number.isFinite(value) && value < entry.min) return `Value is below ${entry.min.toLocaleString()}`;
     if (Number(ref.lasting_turns) > 0 && outsideTurnRange(ref)) {
       const range = turnRangeOf(ref.key);
       return `Turns must be ${range.min}–${range.max}`;
@@ -813,10 +823,11 @@
   }
 
   function effectDraft(definition: InvasionItemMeta['effects'][number]) {
+    const start = definition.default_values[0];
     return {
       key: definition.key,
-      value: String(definition.default_value),
-      value_type: definition.default_value_type,
+      value: String(start?.value ?? 0),
+      value_type: start?.type ?? 'number',
       lasting_turns: String(definition.default_turns ?? 1),
       target: definition.default_target,
       chance: String(definition.default_chance),
@@ -1312,14 +1323,14 @@
                           aria-label="Value type: {EFFECT_VALUE_TYPE_LABELS[effect.value_type]}"
                           class="w-8 shrink-0 cursor-pointer border-r border-zinc-700 text-xs font-semibold text-zinc-400 outline-none transition hover:bg-zinc-800/60 hover:text-zinc-100"
                         >
-                          {VALUE_TYPE_MARKS[effect.value_type]}
+                          {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
                         </button>
                       {:else}
                         <span
                           class="flex w-8 shrink-0 items-center justify-center border-r border-zinc-700 text-xs font-semibold text-zinc-500"
                           title={valueTypeSupport(effect.key)}
                         >
-                          {VALUE_TYPE_MARKS[effect.value_type]}
+                          {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
                         </span>
                       {/if}
                       <input
@@ -1327,7 +1338,9 @@
                         inputmode="decimal"
                         maxlength={8}
                         aria-label="Effect value"
-                        title={maxValueOf(effect.key) !== null ? `At most ${maxValueOf(effect.key)?.toLocaleString()}` : 'Effect value'}
+                        title={maxValueOf(effect.key, effect.value_type) !== null
+                          ? `At most ${maxValueOf(effect.key, effect.value_type)?.toLocaleString()}`
+                          : 'Effect value'}
                         oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
                         class="min-w-0 flex-1 bg-transparent px-2 text-sm text-zinc-200 placeholder-zinc-500 outline-none"
                       />

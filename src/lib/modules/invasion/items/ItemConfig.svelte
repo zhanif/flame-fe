@@ -17,6 +17,7 @@
     InvasionConfig,
     InvasionEffectDomain,
     InvasionEffectTarget,
+    InvasionEffectValue,
     InvasionEmoji,
     InvasionItemEffect,
     InvasionItemMeta,
@@ -31,6 +32,7 @@
     EFFECT_STACKING_LABELS,
     EFFECT_TYPE_LABELS,
     EFFECT_VALUE_TYPE_LABELS,
+    EFFECT_VALUE_TYPE_MARKS,
   } from '$lib/modules/invasion/items/effect-labels';
   import { pageTone } from '$lib/nav';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
@@ -41,17 +43,26 @@
   import {
     Boxes,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     Coins,
+    Crosshair,
+    Dices,
     Flame,
+    Gauge,
     Gift,
     ImageUp,
     Layers,
     Pencil,
     Plus,
     RefreshCw,
+    Repeat,
     Settings2,
+    ShieldOff,
+    SlidersHorizontal,
     Smile,
     Sparkles,
+    Timer,
     Trash2,
     X,
     Zap,
@@ -145,6 +156,7 @@
     perception: 'violet',
     amplifier: 'emerald',
     debilitator: 'amber',
+    infection: 'orange',
     control: 'fuchsia',
     cleanser: 'cyan',
     denial: 'rose',
@@ -153,14 +165,25 @@
     decisive: 'brand',
   };
   const SHORT_TARGET_LABELS: Record<InvasionEffectTarget, string> = { single: 'Single', aoe: 'AoE', all: 'All' };
-  const valueLabel = (effect: InvasionItemEffect) =>
-    effect.default_value_type === 'percent'
-      ? `${effect.default_value}%`
-      : effect.default_value_type === 'multiplier'
-        ? `${effect.default_value}×`
-        : String(effect.default_value);
+  const UNBOUNDED = 1_000_000_000;
+  const valueText = (value: number, type: InvasionEffectValue['type']) =>
+    type === 'percent' ? `${value}%` : type === 'multiplier' ? `${value}×` : value.toLocaleString();
+  // An effect may take more than one measure (HP heal takes a flat amount or a share of max HP), and an
+  // item picks one of them, so the default is shown for each rather than only the first.
+  const amountText = (value: number, type: InvasionEffectValue['type'], unit?: string) => {
+    const text = valueText(value, type);
+    return unit && type === 'number' ? `${text} ${unit}` : text;
+  };
+  const amountLabel = (effect: InvasionItemEffect) =>
+    effect.default_values.map(entry => amountText(entry.value, entry.type, effect.unit)).join(' · ') || '-';
   const turnsLabel = (turns: number | null) =>
     turns === null ? 'Instant' : turns === 0 ? 'Permanent' : `${turns} ${turns === 1 ? 'turn' : 'turns'}`;
+  // Each measure an effect accepts has its own range. A max at the sentinel means there is no practical
+  // upper limit, shown as `and up` rather than a huge number.
+  const rangeText = (min: number, max: number) =>
+    max >= UNBOUNDED ? `${min.toLocaleString()} and up` : `${min.toLocaleString()} to ${max.toLocaleString()}`;
+  const measuresLabel = (effect: InvasionItemEffect) =>
+    effect.default_values.map(entry => `${EFFECT_VALUE_TYPE_LABELS[entry.type]} ${rangeText(entry.min, entry.max)}`).join(' · ');
   const baseChips = $derived(
     affinities
       .filter(affinity => affinity.id !== editId && affinity.composite.length === 0)
@@ -244,6 +267,10 @@
   // The effects section lists code definitions; each opens to read its numbers and, for an admin, to
   // upload the emoji this server shows for it.
   let openEffect = $state<string | null>(null);
+  // An effect may accept more than one measure, so its value is a deck the reader swipes through; only
+  // one effect is open at a time, so one index and one track are enough.
+  let valueSlide = $state(0);
+  let valueTrack = $state<HTMLDivElement | null>(null);
   let effectUploadKey = $state<string | null>(null);
   let effectUploadDisabled = $state(false);
   let effectUploading = $state(false);
@@ -347,6 +374,17 @@
     effectUploadError = null;
     effectUploadDisabled = disabled;
     effectUploadKey = key;
+  }
+
+  // The deck snaps a slide per measure; the dots scroll it, and a swipe reports which slide landed.
+  function showSlide(index: number) {
+    valueSlide = index;
+    valueTrack?.scrollTo({ left: index * valueTrack.clientWidth, behavior: 'smooth' });
+  }
+
+  function slideOnScroll(event: Event) {
+    const track = event.currentTarget as HTMLDivElement;
+    valueSlide = Math.round(track.scrollLeft / Math.max(track.clientWidth, 1));
   }
 
   function closeEffectUpload() {
@@ -630,10 +668,85 @@
   </div>
 {/snippet}
 
-{#snippet effectFact(title: string, value: string)}
-  <div class="rounded-lg bg-zinc-800/20 px-3 py-2 ring-1 ring-zinc-800/60">
-    <span class="block text-[11px] uppercase tracking-wide text-zinc-500">{title}</span>
-    <span class="mt-0.5 block text-xs text-zinc-200">{value}</span>
+{#snippet effectFact(icon: Component, label: string, value: string)}
+  {@const Icon = icon}
+  <div class="flex items-center justify-between gap-3 py-1.5">
+    <dt class="flex items-center gap-2 text-xs text-zinc-500">
+      <Icon class="h-3.5 w-3.5 shrink-0" />
+      {label}
+    </dt>
+    <dd class="min-w-0 text-right text-xs font-medium text-zinc-200">{value}</dd>
+  </div>
+{/snippet}
+
+{#snippet valueDeck(effect: InvasionItemEffect)}
+  {@const entries = effect.default_values}
+  <div class="mb-1 overflow-hidden rounded-lg bg-zinc-900/40 ring-1 ring-zinc-800/70">
+    <div class="flex items-center justify-between gap-2 px-2.5 pt-1.5">
+      <span class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+        <Gauge class="h-3 w-3" />Value
+      </span>
+      <div class="flex items-center gap-0.5 text-[11px] text-zinc-500">
+        <button
+          type="button"
+          class="rounded p-0.5 transition hover:bg-zinc-800/60 hover:text-zinc-200 disabled:opacity-25 disabled:hover:bg-transparent"
+          onclick={() => showSlide(valueSlide - 1)}
+          disabled={valueSlide === 0}
+          aria-label="Show the previous default"
+        >
+          <ChevronLeft class="h-3 w-3" />
+        </button>
+        <span class="tabular-nums">Default {valueSlide + 1} of {entries.length}</span>
+        <button
+          type="button"
+          class="rounded p-0.5 transition hover:bg-zinc-800/60 hover:text-zinc-200 disabled:opacity-25 disabled:hover:bg-transparent"
+          onclick={() => showSlide(valueSlide + 1)}
+          disabled={valueSlide >= entries.length - 1}
+          aria-label="Show the next default"
+        >
+          <ChevronRight class="h-3 w-3" />
+        </button>
+      </div>
+    </div>
+
+    <div bind:this={valueTrack} class="no-scrollbar flex snap-x snap-mandatory overflow-x-auto" onscroll={slideOnScroll}>
+      {#each entries as entry (entry.type)}
+        <div class="flex w-full shrink-0 snap-center items-center gap-2 px-2.5 py-1.5">
+          <span
+            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-zinc-800/80 font-mono text-[11px] text-zinc-400 ring-1 ring-zinc-700/60"
+          >
+            {EFFECT_VALUE_TYPE_MARKS[entry.type]}
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-[11px] font-medium leading-tight text-zinc-300">
+              {EFFECT_VALUE_TYPE_LABELS[entry.type]}
+            </span>
+            <span class="block text-[11px] leading-tight text-zinc-500">{rangeText(entry.min, entry.max)}</span>
+          </span>
+          <span class="font-display text-lg font-semibold leading-none tabular-nums text-zinc-100">
+            {amountText(entry.value, entry.type, effect.unit)}
+          </span>
+        </div>
+      {/each}
+    </div>
+
+    <div class="flex gap-1 px-2.5 pb-1.5 pt-0.5">
+      {#each entries as entry, index (entry.type)}
+        <button
+          type="button"
+          class="group flex-1 py-1"
+          onclick={() => showSlide(index)}
+          aria-label="Show default {index + 1}: {EFFECT_VALUE_TYPE_LABELS[entry.type]}"
+          aria-current={index === valueSlide}
+        >
+          <span
+            class="block h-0.5 rounded-full transition-colors {index === valueSlide
+              ? 'bg-orange-500'
+              : 'bg-zinc-700 group-hover:bg-zinc-600'}"
+          ></span>
+        </button>
+      {/each}
+    </div>
   </div>
 {/snippet}
 
@@ -999,7 +1112,10 @@
                 <button
                   type="button"
                   class="flex w-full items-start gap-3 px-1 py-3 text-left transition hover:bg-zinc-800/20"
-                  onclick={() => (openEffect = open ? null : row.key)}
+                  onclick={() => {
+                    openEffect = open ? null : row.key;
+                    valueSlide = 0;
+                  }}
                   aria-expanded={open}
                   aria-label="{open ? 'Hide' : 'Show'} the details of {row.name}"
                 >
@@ -1011,7 +1127,7 @@
                       <span class="truncate">{titleCase(row.name)}</span>
                       <Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge>
                       <Badge tone={DOMAIN_TONES[row.domain]}>{EFFECT_DOMAIN_LABELS[row.domain]}</Badge>
-                      {#if !row.default_is_cleansable}<Badge tone="warning">Uncleanseable</Badge>{/if}
+                      {#if !row.default_is_cleansable}<Badge tone="warning">Not cleansable</Badge>{/if}
                     </span>
                     <span class="mt-0.5 block truncate text-xs text-zinc-500">{row.description || 'No description'}</span>
                   </span>
@@ -1020,24 +1136,42 @@
 
                 {#if open}
                   <div class="border-t border-zinc-800/50 p-3" transition:slide={{ duration: 220, easing: cubicOut }}>
-                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {@render effectFact('Value', valueLabel(row))}
-                      {@render effectFact('Unit', row.unit)}
-                      {@render effectFact(
-                        'Accepts',
-                        row.default_allowed_value_types.map(type => EFFECT_VALUE_TYPE_LABELS[type]).join(' or '),
-                      )}
-                      {@render effectFact('Maximum', row.default_max_value === null ? 'No ceiling' : String(row.default_max_value))}
-                      {@render effectFact('Duration', turnsLabel(row.default_turns))}
-                      {@render effectFact('Turn range', `${row.default_turn_range.min}–${row.default_turn_range.max}`)}
-                      {@render effectFact(
-                        'Reach',
-                        `${SHORT_TARGET_LABELS[row.default_target]} · ${row.default_is_hostile ? 'Hostile' : 'Friendly'}`,
-                      )}
-                      {@render effectFact('Chance', `${row.default_chance}%`)}
-                      {@render effectFact('Stacking', EFFECT_STACKING_LABELS[row.stacking_type])}
-                      {@render effectFact('Cleanse', row.default_is_cleansable ? 'Removable by a cleanse' : 'Not cleansable')}
+                    <div class="rounded-xl bg-zinc-800/20 px-3 py-1 ring-1 ring-zinc-800/60">
+                      {#if row.default_values.length > 1}
+                        {@render valueDeck(row)}
+                      {/if}
+                      <dl class="grid gap-x-8 sm:grid-cols-2">
+                        {#if row.default_values.length === 1}
+                          {@render effectFact(Gauge, 'Value', amountLabel(row))}
+                        {/if}
+                        {@render effectFact(Timer, 'Duration', turnsLabel(row.default_turns))}
+                        {@render effectFact(Dices, 'Chance', `${row.default_chance}%`)}
+                        {@render effectFact(
+                          Crosshair,
+                          'Reach',
+                          `${SHORT_TARGET_LABELS[row.default_target]} · ${row.default_is_hostile ? 'Hostile' : 'Friendly'}`,
+                        )}
+                        {@render effectFact(Layers, 'Stacking', EFFECT_STACKING_LABELS[row.stacking_type])}
+                        {@render effectFact(
+                          row.default_is_cleansable ? Sparkles : ShieldOff,
+                          'Cleanse',
+                          row.default_is_cleansable ? 'Removable' : 'Not cleansable',
+                        )}
+                        {#if row.default_values.length === 1}
+                          {@render effectFact(SlidersHorizontal, 'Value range', measuresLabel(row))}
+                        {/if}
+                        {@render effectFact(
+                          Repeat,
+                          'Duration range',
+                          `${row.default_turn_range.min} to ${row.default_turn_range.max} turns`,
+                        )}
+                      </dl>
                     </div>
+                    <p class="mt-1.5 text-xs text-zinc-500">
+                      The ranges are the limits an item can set for this effect. Everything above them is the default a new item starts
+                      with. An effect that accepts several measures offers one of them per item, so swipe its value deck to read each
+                      default.
+                    </p>
 
                     <div class="mt-4 grid gap-4 sm:grid-cols-2">
                       <div>
