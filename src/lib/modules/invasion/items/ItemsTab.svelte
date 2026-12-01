@@ -41,7 +41,7 @@
   } from '$lib/api/endpoints';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
-  import { control, label, td, th, toneText, type Tone } from '$lib/ui';
+  import { caps, control, label, td, th, toneText, type Tone } from '$lib/ui';
   import { titleCase } from '$lib/utils/string';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
   import { pageTone } from '$lib/nav';
@@ -49,15 +49,19 @@
     ChevronDown,
     ChevronUp,
     Coins,
+    Crosshair,
     Eye,
     GitCompareArrows,
+    Heart,
     Info,
     Pencil,
     Plus,
+    Radar,
     Search,
     SlidersHorizontal,
     Swords,
     Trash2,
+    Users,
     X,
     ZoomIn,
     ZoomOut,
@@ -91,7 +95,21 @@
     material: 'Material',
   };
   const TYPE_OPTIONS = (Object.keys(TYPE_LABELS) as InvasionItemType[]).map(value => ({ value, label: TYPE_LABELS[value] }));
-  const TARGET_OPTIONS = labelOptions(EFFECT_TARGET_LABELS);
+  // The target is a span like the hostile one beside it: a crosshair for a single one, a radar for an
+  // area, a pair for everyone, each with the word that names it.
+  const TARGET_SEGMENTS = [
+    { id: 'single', label: 'Single', title: 'Single target · one fighter, the one named or the default', icon: Crosshair },
+    { id: 'aoe', label: 'AoE', title: 'Area · every fighter on the side it is aimed at', icon: Radar },
+    { id: 'all', label: 'All', title: 'All targets · every fighter on the side it is aimed at', icon: Users },
+  ];
+  // Hostile is the same span switch as the target, so the two read alike: swords for an enemy, a heart
+  // for an ally, and the span itself is the toggle.
+  const HOSTILE_SEGMENTS = [
+    { id: 'enemy', label: 'Enemy', icon: Swords, title: 'Hits enemies' },
+    { id: 'ally', label: 'Ally', icon: Heart, title: 'Hits allies' },
+  ];
+  // One short caption inline before each control of the effect bar, so six fields share a single row.
+  const capsLabel = `${caps} text-zinc-500`;
   const RESET_OPTIONS = [
     { value: 'daily', label: 'Daily' },
     { value: 'weekly', label: 'Weekly' },
@@ -208,6 +226,24 @@
     return options;
   };
   const maxValueOf = (key: string): number | null => effectOf(key)?.default_max_value ?? null;
+  // What an effect's value can be measured in, written out for the mark's tooltip: a one-measure effect must
+  // not look like a switch that does nothing.
+  const valueTypeSupport = (key: string): string => {
+    const labels = (effectOf(key)?.default_allowed_value_types ?? []).map(type => EFFECT_VALUE_TYPE_LABELS[type]);
+    if (!labels.length) return 'Any measure';
+    if (labels.length === 1) return `${labels[0]} only`;
+    return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  };
+  // Number, percent and multiplier write the same figure with a different mark in front of it, so the
+  // type is the value field's own prefix: one click cycles it and the tooltip names what comes next.
+  const VALUE_TYPE_MARKS: Record<InvasionEffectValueType, string> = { number: '#', percent: '%', multiplier: '×' };
+  const nextValueType = (effect: { key: string; value_type: InvasionEffectValueType }) => {
+    const options = valueTypesOf(effect.key, effect.value_type);
+    return options[(options.findIndex(option => option.value === effect.value_type) + 1) % options.length];
+  };
+  const cycleValueType = (effect: { key: string; value_type: InvasionEffectValueType }) => {
+    effect.value_type = nextValueType(effect).value as InvasionEffectValueType;
+  };
   const turnRangeOf = (key: string): { min: number; max: number } => effectOf(key)?.default_turn_range ?? { min: 1, max: 999 };
   const outsideTurnRange = (effect: { key: string; lasting_turns: string }) => {
     const range = turnRangeOf(effect.key);
@@ -233,12 +269,16 @@
   };
   // An effect's value takes a meaning color: what hits an enemy reads red, what helps the user green, and a
   // polarity shift violet. The definition's own emoji keeps it recognizable on top of that.
-  const effectColor = (key: string) => {
+  const effectTone = (key: string): 'red' | 'emerald' | 'violet' | 'neutral' => {
     const type = effectOf(key)?.type;
-    if (type === 'instant_target' || type === 'debuff') return 'text-red-300';
-    if (type === 'instant_self' || type === 'buff') return 'text-emerald-300';
-    if (type === 'polarity') return 'text-violet-300';
-    return 'text-zinc-300';
+    if (type === 'instant_target' || type === 'debuff') return 'red';
+    if (type === 'instant_self' || type === 'buff') return 'emerald';
+    if (type === 'polarity') return 'violet';
+    return 'neutral';
+  };
+  const effectColor = (key: string) => {
+    const tone = effectTone(key);
+    return tone === 'neutral' ? 'text-zinc-300' : toneText[tone];
   };
 
   const rarityOptions = $derived((defsOrNull()?.rarities ?? []).map(rarity => ({ value: rarity.id, label: rarity.name })));
@@ -504,6 +544,31 @@
       : '';
     const chance = ref.chance < 100 ? ` · ${ref.chance}% chance` : '';
     return `${name}: ${effectValueText(ref)}${unit}${lasting}${chance} · ${EFFECT_TARGET_LABELS[ref.target]}`;
+  };
+
+  // The editor holds its fields as text, so the readout it shows is spelled from the numbers they stand
+  // for, through the same sentence the table writes.
+  const effectDraftSummary = (ref: (typeof effects)[number]) =>
+    effectSummary({
+      key: ref.key,
+      value: Number(ref.value) || 0,
+      value_type: ref.value_type,
+      lasting_turns: Number(ref.lasting_turns) || 0,
+      target: ref.target,
+      chance: Number(ref.chance) || 0,
+      is_hostile: ref.is_hostile,
+    });
+
+  // A broken limit is the only line this editor adds under its controls: the ceiling and the turn range
+  // otherwise live in the tooltips, so a correct effect stays one row.
+  const effectProblem = (ref: (typeof effects)[number]) => {
+    const max = maxValueOf(ref.key);
+    if (max !== null && Number(ref.value) > max) return `Value is above ${max.toLocaleString()}`;
+    if (Number(ref.lasting_turns) > 0 && outsideTurnRange(ref)) {
+      const range = turnRangeOf(ref.key);
+      return `Turns must be ${range.min}–${range.max}`;
+    }
+    return '';
   };
 
   function metricsOf(item: InvasionItem) {
@@ -1148,12 +1213,22 @@
             </Button>
           </div>
 
-          <div class="mt-2 space-y-2.5">
+          <div class="mt-3 divide-y divide-zinc-800/40">
             {#each effects as effect, i (i)}
               {@const definition = effectOf(effect.key)}
-              <div class="rounded-xl bg-zinc-800/20 ring-1 ring-zinc-800/60">
-                <div class="flex items-start gap-2 p-3">
-                  <div class="min-w-0 flex-1">
+              {@const problem = effectProblem(effect)}
+              <div class="py-2.5 first:pt-0 last:pb-0">
+                <div class="flex items-center gap-2">
+                  <span class="w-5 shrink-0 text-center text-lg leading-none" title={effectDraftSummary(effect)}>
+                    {#if definition?.emoji.raw}
+                      {definition.emoji.raw}
+                    {:else if definition?.emoji.discord}
+                      <Emoji emoji={definition.emoji} size="h-4 w-4" />
+                    {:else}
+                      <span class="text-xs text-zinc-600">?</span>
+                    {/if}
+                  </span>
+                  <div class="w-full min-w-0 max-w-64">
                     <Combobox
                       bind:value={effect.key}
                       options={effectOptions}
@@ -1173,16 +1248,16 @@
                         }
                       }}
                     />
-                    <div class="mt-1 flex min-w-0 items-center gap-2 text-xs text-zinc-500">
-                      {#if definition}
-                        <Badge tone="neutral">{EFFECT_TYPE_LABELS[definition.type]}</Badge>
-                        <span class="truncate" title={definition.description ?? ''}>{definition.description || 'No description'}</span>
-                      {:else}
-                        <span>Pick an effect</span>
-                      {/if}
-                    </div>
                   </div>
-                  <div class="flex shrink-0 items-center gap-0.5">
+                  {#if definition}
+                    <span class="shrink-0 text-[11px] {effectColor(effect.key)}">{EFFECT_TYPE_LABELS[definition.type]}</span>
+                    <span class="hidden min-w-0 flex-1 truncate text-[11px] text-zinc-500 md:block" title={definition.description ?? ''}>
+                      {definition.description || 'No description'}
+                    </span>
+                  {:else}
+                    <span class="shrink-0 text-[11px] text-zinc-500">Pick an effect</span>
+                  {/if}
+                  <div class="ml-auto flex shrink-0 items-center gap-0.5">
                     <Button
                       variant="ghost"
                       size="icon"
@@ -1215,79 +1290,84 @@
                   </div>
                 </div>
 
-                <div class="grid gap-3 border-t border-zinc-800/50 px-3 py-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <div>
-                    <span class={label}>Value type</span>
-                    <Select
-                      bind:value={effect.value_type}
-                      options={valueTypesOf(effect.key, effect.value_type)}
-                      label="Value type"
-                      empty={false}
-                      class="w-full"
-                    />
-                  </div>
-                  <div>
-                    <span class={label}>Value</span>
-                    <Input
-                      bind:value={effect.value}
-                      inputmode="decimal"
-                      maxlength={8}
-                      aria-label="Effect value"
-                      oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
-                    />
-                    {#if maxValueOf(effect.key) !== null}
-                      <p class="mt-1 text-xs {Number(effect.value) > (maxValueOf(effect.key) ?? 0) ? 'text-red-400' : 'text-zinc-500'}">
-                        Most {maxValueOf(effect.key)?.toLocaleString()}
-                      </p>
-                    {/if}
-                  </div>
-                  <div>
-                    <span class={label}>Turns</span>
-                    <Input
-                      bind:value={effect.lasting_turns}
-                      inputmode="numeric"
-                      maxlength={3}
-                      aria-label="Lasting turns"
-                      title="0 keeps the effect forever; 1 applies on the turn it is used"
-                      oninput={restrictTo(onlyDigits, v => (effect.lasting_turns = v))}
-                    />
-                    {#if Number(effect.lasting_turns) === 0}
-                      <p class="mt-1 text-xs text-zinc-500">Permanent</p>
-                    {:else}
-                      <p class="mt-1 text-xs {outsideTurnRange(effect) ? 'text-red-400' : 'text-zinc-500'}">
-                        {turnRangeOf(effect.key).min}–{turnRangeOf(effect.key).max} turns
-                      </p>
-                    {/if}
-                  </div>
-                  <div>
-                    <span class={label}>Target</span>
-                    <Select bind:value={effect.target} options={TARGET_OPTIONS} label="Target" empty={false} class="w-full" />
-                  </div>
-                  <div>
-                    <span class={label}>Chance (%)</span>
-                    <Input
-                      bind:value={effect.chance}
-                      inputmode="numeric"
-                      maxlength={3}
-                      aria-label="Effect chance"
-                      title="Percent chance the effect lands once the item hits"
-                      oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
-                    />
-                  </div>
-                  <div>
-                    <span class={label}>Hostile</span>
-                    <div class="mt-1.5 flex items-center gap-2">
-                      <Toggle on={effect.is_hostile} label="Hostile" onclick={() => (effect.is_hostile = !effect.is_hostile)} />
-                      <span class="text-xs text-zinc-500">{effect.is_hostile ? 'Enemy' : 'Ally'}</span>
+                <div class="mt-2 flex items-center gap-2.5 overflow-x-auto pl-7">
+                  <SegmentedControl bind:value={effect.target} options={TARGET_SEGMENTS} label="Target" size="md" />
+                  <SegmentedControl
+                    value={effect.is_hostile ? 'enemy' : 'ally'}
+                    options={HOSTILE_SEGMENTS}
+                    label="Hostile"
+                    size="md"
+                    onchange={v => (effect.is_hostile = v === 'enemy')}
+                  />
+                  <span class="flex items-center gap-1.5">
+                    <span class={capsLabel}>Value</span>
+                    <div
+                      class="flex h-9 w-32 items-stretch overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950/60 transition focus-within:border-orange-500/60"
+                    >
+                      {#if valueTypesOf(effect.key, effect.value_type).length > 1}
+                        <button
+                          type="button"
+                          onclick={() => cycleValueType(effect)}
+                          title="{valueTypeSupport(effect.key)} · click for {nextValueType(effect).label}"
+                          aria-label="Value type: {EFFECT_VALUE_TYPE_LABELS[effect.value_type]}"
+                          class="w-8 shrink-0 cursor-pointer border-r border-zinc-700 text-xs font-semibold text-zinc-400 outline-none transition hover:bg-zinc-800/60 hover:text-zinc-100"
+                        >
+                          {VALUE_TYPE_MARKS[effect.value_type]}
+                        </button>
+                      {:else}
+                        <span
+                          class="flex w-8 shrink-0 items-center justify-center border-r border-zinc-700 text-xs font-semibold text-zinc-500"
+                          title={valueTypeSupport(effect.key)}
+                        >
+                          {VALUE_TYPE_MARKS[effect.value_type]}
+                        </span>
+                      {/if}
+                      <input
+                        bind:value={effect.value}
+                        inputmode="decimal"
+                        maxlength={8}
+                        aria-label="Effect value"
+                        title={maxValueOf(effect.key) !== null ? `At most ${maxValueOf(effect.key)?.toLocaleString()}` : 'Effect value'}
+                        oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
+                        class="min-w-0 flex-1 bg-transparent px-2 text-sm text-zinc-200 placeholder-zinc-500 outline-none"
+                      />
                     </div>
-                  </div>
+                  </span>
+                  <span class="flex items-center gap-1.5">
+                    <span class={capsLabel}>Turns</span>
+                    <div class="w-14">
+                      <Input
+                        bind:value={effect.lasting_turns}
+                        inputmode="numeric"
+                        maxlength={3}
+                        aria-label="Lasting turns"
+                        title="0 keeps the effect forever · {turnRangeOf(effect.key).min}–{turnRangeOf(effect.key).max} turns"
+                        oninput={restrictTo(onlyDigits, v => (effect.lasting_turns = v))}
+                      />
+                    </div>
+                  </span>
+                  <span class="flex items-center gap-1.5">
+                    <span class={capsLabel}>Chance</span>
+                    <div class="w-14">
+                      <Input
+                        bind:value={effect.chance}
+                        inputmode="numeric"
+                        maxlength={3}
+                        aria-label="Effect chance"
+                        title="Percent chance the effect lands once the item hits"
+                        oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
+                      />
+                    </div>
+                  </span>
                 </div>
+
+                {#if problem}
+                  <p class="mt-1 pl-7 text-[11px] text-red-400">{problem}</p>
+                {/if}
               </div>
             {/each}
             {#if !effects.length}
-              <p class="rounded-xl px-4 py-8 text-center text-xs text-zinc-500 ring-1 ring-zinc-800/60">
-                No effects yet. Add one to give this item its power.
-              </p>
+              <div class="py-4 text-center text-xs text-zinc-500">No effects yet. Add one to give this item its power.</div>
             {/if}
           </div>
         </div>
@@ -1462,7 +1542,7 @@
       <div class="mt-3">
         <p class="flex items-center gap-2 text-sm font-semibold text-zinc-100">
           {#if icon}<Emoji emoji={icon} />{/if}
-          <span class="truncate">{inspected.name}</span>
+          <span class="truncate">{titleCase(inspected.name)}</span>
         </p>
         <p class="mt-0.5 truncate text-xs text-zinc-500">{inspected.aliases.length ? inspected.aliases.join(', ') : inspected.key}</p>
         <div class="mt-2 flex flex-wrap gap-1.5">
@@ -1771,12 +1851,12 @@
                         type="button"
                         class="block w-full text-left"
                         onclick={() => toggleInspect(item)}
-                        aria-label="Inspect {item.name}"
+                        aria-label="Inspect {titleCase(item.name)}"
                         title="Inspect"
                       >
                         <span class="flex items-center gap-2 truncate">
                           {#if icon}<Emoji emoji={icon} size="h-4 w-4" />{/if}
-                          <span class="truncate text-xs font-semibold text-zinc-100">{item.name}</span>
+                          <span class="truncate text-xs font-semibold text-zinc-100">{titleCase(item.name)}</span>
                         </span>
                         <span class="block truncate text-[11px] text-zinc-500"
                           >{item.aliases.length ? item.aliases.join(', ') : item.key}</span
@@ -1815,7 +1895,7 @@
                           size="icon"
                           disabled={!itemCompareTone && full}
                           onclick={() => toggleCompare(item)}
-                          aria-label="Compare {item.name}"
+                          aria-label="Compare {titleCase(item.name)}"
                           title={inspectParam.value === item.id
                             ? 'Cancel inspection'
                             : itemCompareTone
@@ -1831,7 +1911,7 @@
                             variant="ghost"
                             size="icon"
                             onclick={() => toggle(item)}
-                            aria-label={editingId === item.id ? `Close ${item.name}` : `Edit ${item.name}`}
+                            aria-label={editingId === item.id ? `Close ${titleCase(item.name)}` : `Edit ${titleCase(item.name)}`}
                             title={editingId === item.id ? 'Close' : 'Edit'}
                           >
                             <Pencil class="h-3.5 w-3.5" />
@@ -1840,7 +1920,7 @@
                             variant="ghost"
                             size="icon"
                             onclick={() => (removeTarget = item)}
-                            aria-label="Remove {item.name}"
+                            aria-label="Remove {titleCase(item.name)}"
                             title="Remove"
                           >
                             <Trash2 class="h-3.5 w-3.5" />
