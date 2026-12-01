@@ -37,7 +37,7 @@ export const EFFECT_STACKING_LABELS: Record<InvasionEffectStacking, string> = {
   replace: 'Replace',
   increase: 'Increase',
   increase_entity_reset: 'Increase, then reset',
-  none: 'None',
+  ignore: 'Ignore a second one',
 };
 
 export const EFFECT_TARGET_LABELS: Record<InvasionEffectTarget, string> = {
@@ -50,6 +50,7 @@ export const EFFECT_VALUE_TYPE_LABELS: Record<InvasionEffectValueType, string> =
   number: 'Number',
   percent: 'Percent',
   multiplier: 'Multiplier',
+  none: 'No value',
 };
 
 /** The one-character mark a value type is read by, beside its input or in a measure chip. */
@@ -57,6 +58,7 @@ export const EFFECT_VALUE_TYPE_MARKS: Record<InvasionEffectValueType, string> = 
   number: '#',
   percent: '%',
   multiplier: '×',
+  none: '—',
 };
 
 /** The severity order an item's icon follows when it has no element: its highest-domain effect wins, so a

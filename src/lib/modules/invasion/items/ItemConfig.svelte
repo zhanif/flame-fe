@@ -167,15 +167,20 @@
   const SHORT_TARGET_LABELS: Record<InvasionEffectTarget, string> = { single: 'Single', aoe: 'AoE', all: 'All' };
   const UNBOUNDED = 1_000_000_000;
   const valueText = (value: number, type: InvasionEffectValue['type']) =>
-    type === 'percent' ? `${value}%` : type === 'multiplier' ? `${value}×` : value.toLocaleString();
+    type === 'none' ? '—' : type === 'percent' ? `${value}%` : type === 'multiplier' ? `${value}×` : value.toLocaleString();
   // An effect may take more than one measure (HP heal takes a flat amount or a share of max HP), and an
-  // item picks one of them, so the default is shown for each rather than only the first.
+  // item picks one of them, so the default is shown for each rather than only the first. A mode such as a
+  // ward carries no number at all, so it has nothing to show.
   const amountText = (value: number, type: InvasionEffectValue['type'], unit?: string) => {
     const text = valueText(value, type);
     return unit && type === 'number' ? `${text} ${unit}` : text;
   };
+  const measured = (effect: InvasionItemEffect) => effect.default_values.filter(entry => entry.type !== 'none');
+  const hasValue = (effect: InvasionItemEffect) => measured(effect).length > 0;
   const amountLabel = (effect: InvasionItemEffect) =>
-    effect.default_values.map(entry => amountText(entry.value, entry.type, effect.unit)).join(' · ') || '-';
+    measured(effect)
+      .map(entry => amountText(entry.value, entry.type, effect.unit))
+      .join(' · ') || '—';
   const turnsLabel = (turns: number | null) =>
     turns === null ? 'Instant' : turns === 0 ? 'Permanent' : `${turns} ${turns === 1 ? 'turn' : 'turns'}`;
   // Each measure an effect accepts has its own range. A max at the sentinel means there is no practical
@@ -183,7 +188,9 @@
   const rangeText = (min: number, max: number) =>
     max >= UNBOUNDED ? `${min.toLocaleString()} and up` : `${min.toLocaleString()} to ${max.toLocaleString()}`;
   const measuresLabel = (effect: InvasionItemEffect) =>
-    effect.default_values.map(entry => `${EFFECT_VALUE_TYPE_LABELS[entry.type]} ${rangeText(entry.min, entry.max)}`).join(' · ');
+    measured(effect)
+      .map(entry => `${EFFECT_VALUE_TYPE_LABELS[entry.type]} ${rangeText(entry.min, entry.max)}`)
+      .join(' · ') || '—';
   const baseChips = $derived(
     affinities
       .filter(affinity => affinity.id !== editId && affinity.composite.length === 0)
@@ -1141,7 +1148,7 @@
                         {@render valueDeck(row)}
                       {/if}
                       <dl class="grid gap-x-8 sm:grid-cols-2">
-                        {#if row.default_values.length === 1}
+                        {#if row.default_values.length === 1 && hasValue(row)}
                           {@render effectFact(Gauge, 'Value', amountLabel(row))}
                         {/if}
                         {@render effectFact(Timer, 'Duration', turnsLabel(row.default_turns))}
@@ -1157,7 +1164,7 @@
                           'Cleanse',
                           row.default_is_cleansable ? 'Removable' : 'Not cleansable',
                         )}
-                        {#if row.default_values.length === 1}
+                        {#if row.default_values.length === 1 && hasValue(row)}
                           {@render effectFact(SlidersHorizontal, 'Value range', measuresLabel(row))}
                         {/if}
                         {@render effectFact(

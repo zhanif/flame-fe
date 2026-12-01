@@ -235,12 +235,19 @@
   // Each measure an effect accepts carries its own ceiling (life steal tops out at 10% while its flat value
   // has no practical limit), so the limit follows the measure the reference is written in.
   const maxValueOf = (key: string, valueType: InvasionEffectValueType): number | null => valueEntryOf(key, valueType)?.max ?? null;
+  // A mode such as a ward carries no number at all, so its editor has no value field and its chip shows only
+  // the length of time it lasts.
+  const hasValue = (key: string) => {
+    const values = effectOf(key)?.default_values ?? [];
+    return !values.length || values.some(entry => entry.type !== 'none');
+  };
   // What an effect's value can be measured in, written out for the mark's tooltip: a one-measure effect must
   // not look like a switch that does nothing.
   const valueTypeSupport = (key: string): string => {
-    const labels = (effectOf(key)?.default_values ?? []).map(entry => EFFECT_VALUE_TYPE_LABELS[entry.type]);
-    if (!labels.length) return 'Any measure';
-    if (labels.length === 1) return `${labels[0]} only`;
+    const types = (effectOf(key)?.default_values ?? []).map(entry => entry.type);
+    if (!types.length) return 'Any measure';
+    if (types.length === 1) return types[0] === 'none' ? 'No value' : `${EFFECT_VALUE_TYPE_LABELS[types[0]]} only`;
+    const labels = types.map(type => EFFECT_VALUE_TYPE_LABELS[type]);
     return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
   };
   // Number, percent and multiplier write the same figure with a different mark in front of it, so the
@@ -531,11 +538,13 @@
   // How an effect reference reads in a list: its value with the unit type in words stays in the tooltip,
   // the table only has room for the number, the sign of a percent/multiplier and how long it lasts.
   const effectValueText = (ref: InvasionItemEffectRef) =>
-    ref.value_type === 'percent'
-      ? `${formatNumber(ref.value)}%`
-      : ref.value_type === 'multiplier'
-        ? `×${formatNumber(ref.value)}`
-        : formatNumber(ref.value);
+    ref.value_type === 'none'
+      ? ''
+      : ref.value_type === 'percent'
+        ? `${formatNumber(ref.value)}%`
+        : ref.value_type === 'multiplier'
+          ? `×${formatNumber(ref.value)}`
+          : formatNumber(ref.value);
   const effectTurnsText = (ref: InvasionItemEffectRef) => {
     const definition = effectOf(ref.key);
     if (definition && (definition.type === 'instant_self' || definition.type === 'instant_target')) return '';
@@ -551,7 +560,8 @@
         : ` · ${ref.lasting_turns} ${ref.lasting_turns === 1 ? 'turn' : 'turns'}`
       : '';
     const chance = ref.chance < 100 ? ` · ${ref.chance}% chance` : '';
-    return `${name}: ${effectValueText(ref)}${unit}${lasting}${chance} · ${EFFECT_TARGET_LABELS[ref.target]}`;
+    const value = effectValueText(ref) ? `: ${effectValueText(ref)}${unit}` : '';
+    return `${name}${value}${lasting}${chance} · ${EFFECT_TARGET_LABELS[ref.target]}`;
   };
 
   // The editor holds its fields as text, so the readout it shows is spelled from the numbers they stand
@@ -1310,42 +1320,44 @@
                     size="md"
                     onchange={v => (effect.is_hostile = v === 'enemy')}
                   />
-                  <span class="flex items-center gap-1.5">
-                    <span class={capsLabel}>Value</span>
-                    <div
-                      class="flex h-9 w-32 items-stretch overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950/60 transition focus-within:border-orange-500/60"
-                    >
-                      {#if valueTypesOf(effect.key, effect.value_type).length > 1}
-                        <button
-                          type="button"
-                          onclick={() => cycleValueType(effect)}
-                          title="{valueTypeSupport(effect.key)} · click for {nextValueType(effect).label}"
-                          aria-label="Value type: {EFFECT_VALUE_TYPE_LABELS[effect.value_type]}"
-                          class="w-8 shrink-0 cursor-pointer border-r border-zinc-700 text-xs font-semibold text-zinc-400 outline-none transition hover:bg-zinc-800/60 hover:text-zinc-100"
-                        >
-                          {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
-                        </button>
-                      {:else}
-                        <span
-                          class="flex w-8 shrink-0 items-center justify-center border-r border-zinc-700 text-xs font-semibold text-zinc-500"
-                          title={valueTypeSupport(effect.key)}
-                        >
-                          {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
-                        </span>
-                      {/if}
-                      <input
-                        bind:value={effect.value}
-                        inputmode="decimal"
-                        maxlength={8}
-                        aria-label="Effect value"
-                        title={maxValueOf(effect.key, effect.value_type) !== null
-                          ? `At most ${maxValueOf(effect.key, effect.value_type)?.toLocaleString()}`
-                          : 'Effect value'}
-                        oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
-                        class="min-w-0 flex-1 bg-transparent px-2 text-sm text-zinc-200 placeholder-zinc-500 outline-none"
-                      />
-                    </div>
-                  </span>
+                  {#if hasValue(effect.key)}
+                    <span class="flex items-center gap-1.5">
+                      <span class={capsLabel}>Value</span>
+                      <div
+                        class="flex h-9 w-32 items-stretch overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950/60 transition focus-within:border-orange-500/60"
+                      >
+                        {#if valueTypesOf(effect.key, effect.value_type).length > 1}
+                          <button
+                            type="button"
+                            onclick={() => cycleValueType(effect)}
+                            title="{valueTypeSupport(effect.key)} · click for {nextValueType(effect).label}"
+                            aria-label="Value type: {EFFECT_VALUE_TYPE_LABELS[effect.value_type]}"
+                            class="w-8 shrink-0 cursor-pointer border-r border-zinc-700 text-xs font-semibold text-zinc-400 outline-none transition hover:bg-zinc-800/60 hover:text-zinc-100"
+                          >
+                            {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
+                          </button>
+                        {:else}
+                          <span
+                            class="flex w-8 shrink-0 items-center justify-center border-r border-zinc-700 text-xs font-semibold text-zinc-500"
+                            title={valueTypeSupport(effect.key)}
+                          >
+                            {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
+                          </span>
+                        {/if}
+                        <input
+                          bind:value={effect.value}
+                          inputmode="decimal"
+                          maxlength={8}
+                          aria-label="Effect value"
+                          title={maxValueOf(effect.key, effect.value_type) !== null
+                            ? `At most ${maxValueOf(effect.key, effect.value_type)?.toLocaleString()}`
+                            : 'Effect value'}
+                          oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
+                          class="min-w-0 flex-1 bg-transparent px-2 text-sm text-zinc-200 placeholder-zinc-500 outline-none"
+                        />
+                      </div>
+                    </span>
+                  {/if}
                   <span class="flex items-center gap-1.5">
                     <span class={capsLabel}>Turns</span>
                     <div class="w-14">
@@ -1523,7 +1535,7 @@
         {:else}
           <span class="text-[10px] text-zinc-400">{definition ? titleCase(definition.name) : titleCase(effect.key)}</span>
         {/if}
-        <span class="tabular-nums {effectColor(effect.key)}">{effectValueText(effect)}</span>
+        {#if effectValueText(effect)}<span class="tabular-nums {effectColor(effect.key)}">{effectValueText(effect)}</span>{/if}
         {#if effectTurnsText(effect)}<span class="text-[10px] tabular-nums text-zinc-500">{effectTurnsText(effect)}</span>{/if}
       </span>
     {/each}

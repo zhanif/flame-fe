@@ -890,8 +890,8 @@ export type InvasionEffectDomain =
   | 'immunity'
   | 'revival'
   | 'decisive';
-export type InvasionEffectStacking = 'separate' | 'refresh' | 'replace' | 'increase' | 'increase_entity_reset' | 'none';
-export type InvasionEffectValueType = 'number' | 'percent' | 'multiplier';
+export type InvasionEffectStacking = 'separate' | 'refresh' | 'replace' | 'increase' | 'increase_entity_reset' | 'ignore';
+export type InvasionEffectValueType = 'number' | 'percent' | 'multiplier' | 'none';
 export type InvasionItemType = 'consumable' | 'technique' | 'tool' | 'material';
 export type InvasionShopResetType = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
