@@ -2,16 +2,18 @@
   import Card from '$lib/components/Card.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import { itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
-  import { caps } from '$lib/ui';
 
   // The content panel of one item-configuration section while its definitions are on the way: the heading
   // (straight from the section list) over the shape of whatever it will hold.
   let { section, isAdmin }: { section: ItemConfigSection; isAdmin: boolean } = $props();
 
   const info = $derived(itemConfigSection(section));
+  // The effect and element panels share one fixed height, so their skeletons do too and the page does
+  // not jump by a card's worth when the definitions land.
+  const tall = $derived(section === 'effect' || section === 'affinity');
 </script>
 
-<Card>
+<Card class={tall ? 'flex h-[calc(100vh-15.75rem)] min-h-[28rem] flex-col' : ''}>
   <SectionTitle icon={info.icon} title={info.label} />
 
   {#if section === 'general'}
@@ -28,26 +30,26 @@
       <div class="h-8 w-32 rounded-lg bg-zinc-800/40 animate-pulse"></div>
     </div>
   {:else if section === 'effect'}
-    <div class="mt-4 overflow-hidden">
-      <div class="overflow-hidden rounded-xl ring-1 ring-zinc-800/60">
-        <div class="grid gap-x-4 bg-zinc-800/30 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-          <span class="{caps} text-zinc-400">Effect</span>
-          <span class="{caps} text-zinc-400">Type</span>
-          <span class="{caps} text-zinc-400">Domain</span>
-        </div>
-        <div class="divide-y divide-zinc-800/40">
-          {#each Array(6) as _}
-            <div class="grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem_10rem]">
-              <div class="min-w-0 space-y-1.5">
-                <div class="h-4 w-36 rounded bg-zinc-800/40 animate-pulse"></div>
-                <div class="h-3 w-56 rounded bg-zinc-800/30 animate-pulse"></div>
+    <div class="mt-4 min-h-0 flex-1 space-y-4 overflow-hidden">
+      {#each [0, 1, 2] as group (group)}
+        <div>
+          <div class="mb-1.5 flex items-center gap-2 px-1">
+            <div class="h-5 w-20 rounded-md bg-zinc-800/40 animate-pulse"></div>
+            <div class="h-px flex-1 bg-zinc-800/40"></div>
+          </div>
+          <div class="divide-y divide-zinc-800/40 overflow-hidden rounded-xl bg-zinc-900/40">
+            {#each [0, 1, 2] as row (row)}
+              <div class="flex items-center gap-2.5 px-2.5 py-2">
+                <div class="h-8 w-8 shrink-0 rounded-lg bg-zinc-800/40 animate-pulse"></div>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="h-4 w-40 rounded bg-zinc-800/40 animate-pulse"></div>
+                  <div class="h-3 w-full max-w-sm rounded bg-zinc-800/30 animate-pulse"></div>
+                </div>
               </div>
-              <div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div>
-              <div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div>
-            </div>
-          {/each}
+            {/each}
+          </div>
         </div>
-      </div>
+      {/each}
     </div>
   {:else if section === 'rarity'}
     <div class="mt-4 divide-y divide-zinc-800/40">

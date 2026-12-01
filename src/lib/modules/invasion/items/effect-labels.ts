@@ -8,8 +8,7 @@ import type {
 
 /** Human labels for the effect's fixed enums, shared by the effect reference list and the item's effect editor. */
 export const EFFECT_TYPE_LABELS: Record<InvasionEffectType, string> = {
-  instant_self: 'Instant (Self)',
-  instant_target: 'Instant (Target)',
+  instant: 'Instant',
   buff: 'Buff',
   debuff: 'Debuff',
   polarity: 'Polarity',

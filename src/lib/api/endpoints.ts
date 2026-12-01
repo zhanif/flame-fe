@@ -875,7 +875,7 @@ export interface InvasionEmoji {
   discord_disabled: string | null;
 }
 
-export type InvasionEffectType = 'instant_self' | 'instant_target' | 'buff' | 'debuff' | 'polarity';
+export type InvasionEffectType = 'instant' | 'buff' | 'debuff' | 'polarity';
 export type InvasionEffectDomain =
   | 'defensive'
   | 'offensive'

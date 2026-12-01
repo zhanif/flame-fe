@@ -285,11 +285,12 @@
   // An effect's value takes a meaning color: what hits an enemy reads red, what helps the user green, and a
   // polarity shift violet. The definition's own emoji keeps it recognizable on top of that.
   const effectTone = (key: string): 'red' | 'emerald' | 'violet' | 'neutral' => {
-    const type = effectOf(key)?.type;
-    if (type === 'instant_target' || type === 'debuff') return 'red';
-    if (type === 'instant_self' || type === 'buff') return 'emerald';
-    if (type === 'polarity') return 'violet';
-    return 'neutral';
+    const definition = effectOf(key);
+    if (!definition) return 'neutral';
+    if (definition.type === 'polarity') return 'violet';
+    if (definition.type === 'buff') return 'emerald';
+    if (definition.type === 'debuff') return 'red';
+    return definition.default_is_hostile ? 'red' : 'emerald';
   };
   const effectColor = (key: string) => {
     const tone = effectTone(key);
@@ -322,7 +323,7 @@
       const definition = effectOf(ref.key);
       if (!definition) continue;
       const value = Math.abs(ref.value);
-      if (definition.type === 'instant_self' || definition.type === 'instant_target') burst += value;
+      if (definition.type === 'instant') burst += value;
       else if (definition.type === 'buff') buff += value;
       else if (definition.type === 'debuff') debuff += value;
       turns = ref.lasting_turns === 0 ? Infinity : Math.max(turns, ref.lasting_turns);
@@ -547,7 +548,7 @@
           : formatNumber(ref.value);
   const effectTurnsText = (ref: InvasionItemEffectRef) => {
     const definition = effectOf(ref.key);
-    if (definition && (definition.type === 'instant_self' || definition.type === 'instant_target')) return '';
+    if (definition && definition.type === 'instant') return '';
     return ref.lasting_turns === 0 ? '∞' : `${ref.lasting_turns}t`;
   };
   const effectSummary = (ref: InvasionItemEffectRef) => {

@@ -29,6 +29,7 @@
   import { itemConfigSection, type ItemConfigSection } from '$lib/modules/invasion/items/item-config';
   import {
     EFFECT_DOMAIN_LABELS,
+    EFFECT_DOMAIN_ORDER,
     EFFECT_STACKING_LABELS,
     EFFECT_TYPE_LABELS,
     EFFECT_VALUE_TYPE_LABELS,
@@ -127,6 +128,13 @@
     ),
   );
   const effects = $derived(meta?.effects ?? []);
+  // The reference list reads domain by domain, the order the module itself resolves an item's icon
+  // with, so a reader looks up a kind of effect instead of scanning every definition in one run.
+  const effectGroups = $derived(
+    EFFECT_DOMAIN_ORDER.map(domain => ({ domain, rows: effects.filter(effect => effect.domain === domain) })).filter(
+      group => group.rows.length > 0,
+    ),
+  );
 
   type BadgeTone =
     | 'success'
@@ -283,6 +291,25 @@
   let effectUploading = $state(false);
   let effectUploadError = $state<string | null>(null);
   const effectUploadTarget = $derived(effectUploadKey ? (effects.find(effect => effect.key === effectUploadKey) ?? null) : null);
+
+  // The panel takes the room the window leaves under the page header instead of a guessed height, so no
+  // empty band is left below the card and the effect and element sections end on the same line.
+  let panelEl = $state<HTMLElement | null>(null);
+  let panelHeight = $state<number | null>(null);
+
+  function fitPanel() {
+    if (!panelEl) return;
+    const top = panelEl.getBoundingClientRect().top + window.scrollY;
+    panelHeight = Math.max(384, Math.round(window.innerHeight - top - 20));
+  }
+
+  $effect(() => {
+    const node = panelEl;
+    if (!node) return;
+    fitPanel();
+    window.addEventListener('resize', fitPanel);
+    return () => window.removeEventListener('resize', fitPanel);
+  });
 
   onMount(async () => {
     try {
@@ -1014,205 +1041,245 @@
     {#if !meta}
       <ItemConfigSkeleton section="affinity" {isAdmin} />
     {:else}
-      <Card>
-        <div class="flex items-start justify-between gap-2">
-          <SectionTitle icon={Flame} title={itemConfigSection('affinity').label} />
-          {#if isAdmin}
-            <Button
-              variant="soft"
-              size="icon"
-              onclick={() => (mode === 'new' && editKind === 'affinity' ? closeForm() : openAffinityNew())}
-              aria-label="Add element"
-              title="Add element"
-            >
-              <Plus class="h-3.5 w-3.5" />
-            </Button>
-          {/if}
-        </div>
-
-        {#if mode === 'new' && editKind === 'affinity'}
-          <div class="mt-4" transition:slide={{ duration: 220, easing: cubicOut }}>
-            <div class="rounded-xl bg-zinc-800/20 p-3 ring-1 ring-zinc-800/60">
-              <SectionTitle icon={Plus} title="Add an element" class="mb-3" />
-              {@render affinityFields()}
-              {@render formActions('Add element', aName.trim().length > 0)}
-            </div>
+      <div
+        bind:this={panelEl}
+        class="flex min-h-[24rem] flex-col"
+        style:height={panelHeight === null ? 'calc(100vh - 15.75rem)' : `${panelHeight}px`}
+      >
+        <Card class="flex h-full min-h-0 flex-col">
+          <div class="flex items-start justify-between gap-2">
+            <SectionTitle icon={Flame} title={itemConfigSection('affinity').label} />
+            {#if isAdmin}
+              <Button
+                variant="soft"
+                size="icon"
+                onclick={() => (mode === 'new' && editKind === 'affinity' ? closeForm() : openAffinityNew())}
+                aria-label="Add element"
+                title="Add element"
+              >
+                <Plus class="h-3.5 w-3.5" />
+              </Button>
+            {/if}
           </div>
-        {/if}
 
-        <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]" hideHint={mode !== null && editKind === 'affinity'}>
-          {#if !affinities.length}
-            <p class="text-xs text-zinc-500">No elements yet. Add one to attune items to.</p>
-          {:else}
-            <div class="divide-y divide-zinc-800/40">
-              {#each affinities as row (row.id)}
-                <div>
-                  <div class="flex items-center gap-3 px-1 py-3">
-                    <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
-                        <Emoji emoji={row.emoji} />
-                        <span class="truncate">{titleCase(row.name)}</span>
-                      </p>
-                      <p class="mt-0.5 truncate text-xs text-zinc-500">
-                        {row.composite.length ? `Built from ${row.composite.map(affinityName).map(titleCase).join(' + ')}` : 'Base element'}
-                      </p>
+          {#if mode === 'new' && editKind === 'affinity'}
+            <div class="mt-4" transition:slide={{ duration: 220, easing: cubicOut }}>
+              <div class="rounded-xl bg-zinc-800/20 p-3 ring-1 ring-zinc-800/60">
+                <SectionTitle icon={Plus} title="Add an element" class="mb-3" />
+                {@render affinityFields()}
+                {@render formActions('Add element', aName.trim().length > 0)}
+              </div>
+            </div>
+          {/if}
+
+          <ScrollPanel fill class="mt-4" hideHint={mode !== null && editKind === 'affinity'}>
+            {#if !affinities.length}
+              <p class="text-xs text-zinc-500">No elements yet. Add one to attune items to.</p>
+            {:else}
+              <div class="divide-y divide-zinc-800/40">
+                {#each affinities as row (row.id)}
+                  <div>
+                    <div class="flex items-center gap-3 px-1 py-3">
+                      <div class="min-w-0 flex-1">
+                        <p class="flex items-center gap-2 text-sm font-medium text-zinc-200">
+                          <Emoji emoji={row.emoji} />
+                          <span class="truncate">{titleCase(row.name)}</span>
+                        </p>
+                        <p class="mt-0.5 truncate text-xs text-zinc-500">
+                          {row.composite.length
+                            ? `Built from ${row.composite.map(affinityName).map(titleCase).join(' + ')}`
+                            : 'Base element'}
+                        </p>
+                      </div>
+                      {#if isAdmin}
+                        <div class="flex shrink-0 gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onclick={() => (isOpen('affinity', row.id) ? closeForm() : openAffinity(row))}
+                            aria-label="Edit {row.name}"
+                          >
+                            <Pencil class="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onclick={() => (removeTarget = { kind: 'affinity', id: row.id, name: row.name })}
+                            aria-label="Remove {row.name}"
+                          >
+                            <Trash2 class="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      {/if}
                     </div>
-                    {#if isAdmin}
-                      <div class="flex shrink-0 gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onclick={() => (isOpen('affinity', row.id) ? closeForm() : openAffinity(row))}
-                          aria-label="Edit {row.name}"
-                        >
-                          <Pencil class="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onclick={() => (removeTarget = { kind: 'affinity', id: row.id, name: row.name })}
-                          aria-label="Remove {row.name}"
-                        >
-                          <Trash2 class="h-3.5 w-3.5" />
-                        </Button>
+                    {#if isOpen('affinity', row.id)}
+                      <div class="border-t border-zinc-800/50 p-3" transition:slide={{ duration: 220, easing: cubicOut }}>
+                        {@render affinityFields()}
+                        {@render formActions('Save changes', aName.trim().length > 0)}
                       </div>
                     {/if}
                   </div>
-                  {#if isOpen('affinity', row.id)}
-                    <div class="border-t border-zinc-800/50 p-3" transition:slide={{ duration: 220, easing: cubicOut }}>
-                      {@render affinityFields()}
-                      {@render formActions('Save changes', aName.trim().length > 0)}
-                    </div>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </ScrollPanel>
-      </Card>
+                {/each}
+              </div>
+            {/if}
+          </ScrollPanel>
+        </Card>
+      </div>
     {/if}
   {:else}
     {#if !meta}
       <ItemConfigSkeleton section="effect" {isAdmin} />
     {:else}
-      <Card>
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <SectionTitle icon={Sparkles} title={itemConfigSection('effect').label} />
-              <span class="rounded-md bg-zinc-800/70 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 ring-1 ring-zinc-700/60">
-                {effects.length}
-              </span>
-            </div>
-            <p class="mt-1 text-xs text-zinc-500">
-              Built into the module and shared by every server, so their numbers reach all of them. Each server picks the emoji it shows for
-              one.
-            </p>
-          </div>
-        </div>
-
-        <ScrollPanel class="mt-4 max-h-[calc(100vh-20rem)]">
-          <div class="divide-y divide-zinc-800/40">
-            {#each effects as row (row.key)}
-              {@const open = openEffect === row.key}
-              <div>
-                <button
-                  type="button"
-                  class="flex w-full items-start gap-3 px-1 py-3 text-left transition hover:bg-zinc-800/20"
-                  onclick={() => {
-                    openEffect = open ? null : row.key;
-                    valueSlide = 0;
-                  }}
-                  aria-expanded={open}
-                  aria-label="{open ? 'Hide' : 'Show'} the details of {row.name}"
-                >
-                  <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-800/70">
-                    <Emoji emoji={row.emoji} />
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-zinc-200">
-                      <span class="truncate">{titleCase(row.name)}</span>
-                      <Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge>
-                      <Badge tone={DOMAIN_TONES[row.domain]}>{EFFECT_DOMAIN_LABELS[row.domain]}</Badge>
-                      {#if !row.default_is_cleansable}<Badge tone="warning">Not cleansable</Badge>{/if}
-                    </span>
-                    <span class="mt-0.5 block truncate text-xs text-zinc-500">{row.description || 'No description'}</span>
-                  </span>
-                  <ChevronDown class="mt-1 h-4 w-4 shrink-0 text-zinc-500 transition-transform {open ? 'rotate-180' : ''}" />
-                </button>
-
-                {#if open}
-                  <div class="border-t border-zinc-800/50 p-3" transition:slide={{ duration: 220, easing: cubicOut }}>
-                    <div class="rounded-xl bg-zinc-800/20 px-3 py-1 ring-1 ring-zinc-800/60">
-                      {#if row.default_values.length > 1}
-                        {@render valueDeck(row)}
-                      {/if}
-                      <dl class="grid gap-x-8 sm:grid-cols-2">
-                        {#if row.default_values.length === 1 && hasValue(row)}
-                          {@render effectFact(Gauge, 'Value', amountLabel(row))}
-                        {/if}
-                        {@render effectFact(Timer, 'Duration', turnsLabel(row.default_turns))}
-                        {@render effectFact(Dices, 'Chance', `${row.default_chance}%`)}
-                        {@render effectFact(
-                          Crosshair,
-                          'Reach',
-                          `${SHORT_TARGET_LABELS[row.default_target]} · ${row.default_is_hostile ? 'Hostile' : 'Friendly'}`,
-                        )}
-                        {@render effectFact(Layers, 'Stacking', EFFECT_STACKING_LABELS[row.stacking_type])}
-                        {@render effectFact(
-                          row.default_is_cleansable ? Sparkles : ShieldOff,
-                          'Cleanse',
-                          row.default_is_cleansable ? 'Removable' : 'Not cleansable',
-                        )}
-                        {#if row.default_values.length === 1 && hasValue(row)}
-                          {@render effectFact(SlidersHorizontal, 'Value range', measuresLabel(row))}
-                        {/if}
-                        {@render effectFact(
-                          Repeat,
-                          'Duration range',
-                          `${row.default_turn_range.min} to ${row.default_turn_range.max} turns`,
-                        )}
-                      </dl>
-                    </div>
-                    <p class="mt-1.5 text-xs text-zinc-500">
-                      The ranges are the limits an item can set for this effect. Everything above them is the default a new item starts
-                      with. An effect that accepts several measures offers one of them per item, so swipe its value deck to read each
-                      default.
-                    </p>
-
-                    <div class="mt-4 grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <span class={label}>Discord emoji</span>
-                        {@render uploadZone(row.emoji.discord ?? '', {
-                          title: `Discord emoji for ${row.name}`,
-                          hint: 'Upload an image in a window, see it, then apply',
-                          disabled: !isAdmin,
-                          open: () => openEffectUpload(row.key, false),
-                          clear: row.emoji.discord && isAdmin ? () => clearEffectEmoji(row.key, false) : undefined,
-                        })}
-                      </div>
-                      <div>
-                        <span class={label}>Discord emoji (off)</span>
-                        {@render uploadZone(row.emoji.discord_disabled ?? '', {
-                          title: `Discord emoji (off) for ${row.name}`,
-                          hint: 'Upload an image in a window, see it, then apply',
-                          disabled: !isAdmin,
-                          open: () => openEffectUpload(row.key, true),
-                          clear: row.emoji.discord_disabled && isAdmin ? () => clearEffectEmoji(row.key, true) : undefined,
-                        })}
-                      </div>
-                    </div>
-                    <p class="mt-1.5 text-xs text-zinc-500">
-                      The icon this server shows for the effect in battle, registered on the bot as an application emoji named after it,
-                      with _d for the off variant.
-                    </p>
-                  </div>
-                {/if}
+      <div
+        bind:this={panelEl}
+        class="flex min-h-[24rem] flex-col"
+        style:height={panelHeight === null ? 'calc(100vh - 15.75rem)' : `${panelHeight}px`}
+      >
+        <Card class="flex h-full min-h-0 flex-col">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <SectionTitle icon={Sparkles} title={itemConfigSection('effect').label} />
+                <span class="rounded-md bg-zinc-800/70 px-1.5 py-0.5 text-[11px] font-medium text-zinc-400 ring-1 ring-zinc-700/60">
+                  {effects.length}
+                </span>
               </div>
-            {/each}
+              <p class="mt-1 text-xs text-zinc-500">
+                Built into the module and shared by every server, so their numbers reach all of them. Each server picks the emoji it shows
+                for one.
+              </p>
+            </div>
           </div>
-        </ScrollPanel>
-      </Card>
+
+          <ScrollPanel fill class="mt-4">
+            <div class="space-y-4 pb-1">
+              {#each effectGroups as group (group.domain)}
+                <section>
+                  <div class="mb-1.5 flex items-center gap-2 px-1">
+                    <Badge tone={DOMAIN_TONES[group.domain]}>{EFFECT_DOMAIN_LABELS[group.domain]}</Badge>
+                    <span class="text-[11px] text-zinc-600">
+                      {group.rows.length}
+                      {group.rows.length === 1 ? 'effect' : 'effects'}
+                    </span>
+                    <span class="h-px flex-1 bg-zinc-800/60"></span>
+                  </div>
+
+                  <div class="divide-y divide-zinc-800/40 overflow-hidden rounded-xl bg-zinc-900/40">
+                    {#each group.rows as row (row.key)}
+                      {@const open = openEffect === row.key}
+                      <div>
+                        <button
+                          type="button"
+                          class="flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition hover:bg-zinc-800/25"
+                          onclick={() => {
+                            openEffect = open ? null : row.key;
+                            valueSlide = 0;
+                          }}
+                          aria-expanded={open}
+                          aria-label="{open ? 'Hide' : 'Show'} the details of {row.name}"
+                        >
+                          <span
+                            class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-800/60 text-base ring-1 ring-zinc-700/50"
+                          >
+                            <Emoji emoji={row.emoji} size="h-5 w-5" />
+                          </span>
+                          <span class="min-w-0 flex-1">
+                            <span class="flex items-center gap-1.5">
+                              <span class="truncate text-sm font-medium text-zinc-200">{titleCase(row.name)}</span>
+                              <Badge tone="neutral">{EFFECT_TYPE_LABELS[row.type]}</Badge>
+                              {#if !row.default_is_cleansable}<Badge tone="warning">Not cleansable</Badge>{/if}
+                            </span>
+                            <span class="mt-0.5 block truncate text-xs text-zinc-500">{row.description || 'No description'}</span>
+                          </span>
+                          <span class="hidden shrink-0 items-center gap-2.5 text-[11px] text-zinc-500 sm:flex">
+                            <span class="inline-flex items-center gap-1">
+                              <Timer class="h-3 w-3" />
+                              {turnsLabel(row.default_turns)}
+                            </span>
+                            <span class="inline-flex items-center gap-1">
+                              <Dices class="h-3 w-3" />
+                              {row.default_chance}%
+                            </span>
+                          </span>
+                          <ChevronDown class="h-4 w-4 shrink-0 text-zinc-500 transition-transform {open ? 'rotate-180' : ''}" />
+                        </button>
+
+                        {#if open}
+                          <div class="border-t border-zinc-800/50 p-3" transition:slide={{ duration: 220, easing: cubicOut }}>
+                            <div class="rounded-xl bg-zinc-800/20 px-3 py-1 ring-1 ring-zinc-800/60">
+                              {#if row.default_values.length > 1}
+                                {@render valueDeck(row)}
+                              {/if}
+                              <dl class="grid gap-x-8 sm:grid-cols-2">
+                                {#if row.default_values.length === 1 && hasValue(row)}
+                                  {@render effectFact(Gauge, 'Value', amountLabel(row))}
+                                {/if}
+                                {@render effectFact(Timer, 'Duration', turnsLabel(row.default_turns))}
+                                {@render effectFact(Dices, 'Chance', `${row.default_chance}%`)}
+                                {@render effectFact(
+                                  Crosshair,
+                                  'Reach',
+                                  `${SHORT_TARGET_LABELS[row.default_target]} · ${row.default_is_hostile ? 'Hostile' : 'Friendly'}`,
+                                )}
+                                {@render effectFact(Layers, 'Stacking', EFFECT_STACKING_LABELS[row.stacking_type])}
+                                {@render effectFact(
+                                  row.default_is_cleansable ? Sparkles : ShieldOff,
+                                  'Cleanse',
+                                  row.default_is_cleansable ? 'Removable' : 'Not cleansable',
+                                )}
+                                {#if row.default_values.length === 1 && hasValue(row)}
+                                  {@render effectFact(SlidersHorizontal, 'Value range', measuresLabel(row))}
+                                {/if}
+                                {@render effectFact(
+                                  Repeat,
+                                  'Duration range',
+                                  `${row.default_turn_range.min} to ${row.default_turn_range.max} turns`,
+                                )}
+                              </dl>
+                            </div>
+                            <p class="mt-1.5 text-xs text-zinc-500">
+                              The ranges are the limits an item can set for this effect. Everything above them is the default a new item
+                              starts with. An effect that accepts several measures offers one of them per item, so swipe its value deck to
+                              read each default.
+                            </p>
+
+                            <div class="mt-4 grid gap-4 sm:grid-cols-2">
+                              <div>
+                                <span class={label}>Discord emoji</span>
+                                {@render uploadZone(row.emoji.discord ?? '', {
+                                  title: `Discord emoji for ${row.name}`,
+                                  hint: 'Upload an image in a window, see it, then apply',
+                                  disabled: !isAdmin,
+                                  open: () => openEffectUpload(row.key, false),
+                                  clear: row.emoji.discord && isAdmin ? () => clearEffectEmoji(row.key, false) : undefined,
+                                })}
+                              </div>
+                              <div>
+                                <span class={label}>Discord emoji (off)</span>
+                                {@render uploadZone(row.emoji.discord_disabled ?? '', {
+                                  title: `Discord emoji (off) for ${row.name}`,
+                                  hint: 'Upload an image in a window, see it, then apply',
+                                  disabled: !isAdmin,
+                                  open: () => openEffectUpload(row.key, true),
+                                  clear: row.emoji.discord_disabled && isAdmin ? () => clearEffectEmoji(row.key, true) : undefined,
+                                })}
+                              </div>
+                            </div>
+                            <p class="mt-1.5 text-xs text-zinc-500">
+                              The icon this server shows for the effect in battle, registered on the bot as an application emoji named after
+                              it, with _d for the off variant.
+                            </p>
+                          </div>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                </section>
+              {/each}
+            </div>
+          </ScrollPanel>
+        </Card>
+      </div>
     {/if}
   {/if}
 </div>

@@ -5,8 +5,15 @@
   // A scrollable box that hides its scrollbar and, while there is more to see below,
   // shows a small "Scroll" label pinned to its bottom edge. It watches its own size and
   // content, so the label appears and disappears on its own. `hideHint` mutes it (used
-  // while a form is open inside, where the label would just be in the way).
-  let { class: className = '', hideHint = false, children }: { class?: string; hideHint?: boolean; children: Snippet } = $props();
+  // while a form is open inside, where the label would just be in the way). `fill` lets it
+  // take the room a flex column gives it instead of sizing to its content, so a panel can
+  // stretch to a card's height.
+  let {
+    class: className = '',
+    hideHint = false,
+    fill = false,
+    children,
+  }: { class?: string; hideHint?: boolean; fill?: boolean; children: Snippet } = $props();
 
   let el = $state<HTMLElement | null>(null);
   let more = $state(false);
@@ -34,8 +41,8 @@
   });
 </script>
 
-<div class="relative">
-  <div bind:this={el} class="no-scrollbar overflow-y-auto {className}">
+<div class="relative {fill ? 'min-h-0 flex-1' : ''}">
+  <div bind:this={el} class="no-scrollbar overflow-y-auto {fill ? 'h-full' : ''} {className}">
     {@render children()}
   </div>
   {#if more && !hideHint}
