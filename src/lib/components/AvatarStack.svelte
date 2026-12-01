@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { titleCase } from '$lib/utils/string';
+
   export interface StackItem {
     /** A user is an avatar; a role is a circle in its color with its initial. */
     kind: 'user' | 'role';
@@ -29,15 +31,20 @@
 <span class="inline-flex items-center -space-x-2">
   {#each shown as item, i (i)}
     {#if item.kind === 'user' && item.avatarUrl}
-      <img src={item.avatarUrl} alt="" title={item.name} class="{size} shrink-0 rounded-full object-cover ring-2 ring-zinc-900" />
+      <img
+        src={item.avatarUrl}
+        alt=""
+        title={titleCase(item.name)}
+        class="{size} shrink-0 rounded-full object-cover ring-2 ring-zinc-900"
+      />
     {:else}
       {@const fill = fillOf(item.color)}
       <span
-        title={item.name}
+        title={titleCase(item.name)}
         class="{size} inline-flex shrink-0 items-center justify-center rounded-full text-[11px] font-bold ring-2 ring-zinc-900"
         style="background:{fill}; color:{inkOf(fill)}"
       >
-        {initial(item.name)}
+        {initial(titleCase(item.name))}
       </span>
     {/if}
   {/each}

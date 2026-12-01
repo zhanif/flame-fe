@@ -866,7 +866,7 @@
                                       {#each inventory ?? [] as item (item.id)}
                                         <tr class="transition-colors hover:bg-zinc-800/30">
                                           <td class={td}>
-                                            <span class="block truncate text-xs font-semibold text-zinc-100">{item.name}</span>
+                                            <span class="block truncate text-xs font-semibold text-zinc-100">{titleCase(item.name)}</span>
                                           </td>
                                           <td class={td}><Badge tone="neutral">{titleCase(item.type)}</Badge></td>
                                           <td class="{td} text-zinc-300">{item.level}</td>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { control } from '$lib/ui';
+  import { titleCase } from '$lib/utils/string';
   import { Lock, X } from '@lucide/svelte';
   import type { Component } from 'svelte';
 
@@ -132,7 +133,7 @@
         style="background:{c.bg};color:{c.text}"
         title={lockedHint}
       >
-        <Lock class="w-3 h-3 opacity-70" />{item.name}
+        <Lock class="w-3 h-3 opacity-70" />{titleCase(item.name)}
       </span>
     {/each}
     {#each selectedItems as item (item.id)}
@@ -141,12 +142,12 @@
         class="inline-flex items-center gap-1 max-w-full pl-2 pr-1 py-1 rounded-md text-xs font-medium"
         style="background:{c.bg};color:{c.text}"
       >
-        {#if item.icon}<item.icon class="w-3 h-3 shrink-0 opacity-70" />{/if}<span class="truncate">{item.name}</span>
+        {#if item.icon}<item.icon class="w-3 h-3 shrink-0 opacity-70" />{/if}<span class="truncate">{titleCase(item.name)}</span>
         <button
           type="button"
           class="p-0.5 rounded hover:bg-black/20 cursor-pointer"
           onclick={() => remove(item.id)}
-          aria-label="Remove {item.name}"
+          aria-label="Remove {titleCase(item.name)}"
         >
           <X class="w-3 h-3" />
         </button>
@@ -191,7 +192,7 @@
           {:else if item.icon}
             <item.icon class="w-3.5 h-3.5 shrink-0 text-zinc-500" />
           {/if}
-          <span class="truncate" style={item.disabled ? `color:${c.text}` : undefined}>{item.name}</span>
+          <span class="truncate" style={item.disabled ? `color:${c.text}` : undefined}>{titleCase(item.name)}</span>
           {#if item.disabled && item.badge}<item.badge class="w-3 h-3 shrink-0 text-zinc-500" />{/if}
           {#if item.hint}<span class="ml-1 text-xs text-zinc-500 truncate">{item.hint}</span>{/if}
         </button>
