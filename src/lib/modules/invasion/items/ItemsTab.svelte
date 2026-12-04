@@ -188,8 +188,13 @@
   let rewardable = $state(false);
   let starter = $state(false);
   let shopStocks = $state('');
+  let shopStockLimit = $state('');
   let shopReset = $state('');
   let rewardChance = $state('0');
+  let claimItemId = $state('');
+  // What the server last stored for the shelf, so an untouched stock is left out of the payload and the
+  // item keeps what is left instead of being restocked on every save.
+  let savedStocks = '';
 
   const cell = td.replace('h-11', 'h-14');
   // Read through a function so the declared types apply: a value assigned only inside a callback is
@@ -199,11 +204,12 @@
   const adding = $derived(editParam.value === 'new' && !editingId);
   const rarityOf = (id: string | null) => defs?.rarities.find(rarity => rarity.id === id) ?? null;
   const affinityOf = (id: string | null) => defs?.affinities.find(affinity => affinity.id === id) ?? null;
-  // The icon the item reads as, the same rule the bot uses in battle: its element's emoji, or else the
-  // emoji of its highest-domain effect. An item with neither shows no icon.
+  // The icon the item reads as, the same rule the bot uses in battle: its element's uploaded emoji, or else
+  // the emoji of its highest-domain effect. A plain character on the element does not stand in, so an
+  // element that was never uploaded reads as the item's own effect. An item with neither shows no icon.
   const itemIconOf = (item: InvasionItem) => {
     const affinity = affinityOf(item.affinity_id);
-    if (affinity && (affinity.emoji.raw || affinity.emoji.discord)) return affinity.emoji;
+    if (affinity?.emoji.discord) return affinity.emoji;
     let icon: InvasionEmoji | null = null;
     let rank = -1;
     for (const ref of item.effects) {
@@ -307,6 +313,13 @@
     allItems()
       .filter(item => item.id !== editingId)
       .map(item => ({ value: item.key, label: item.name })),
+  );
+  // What this item may evolve from: a live item that does not itself evolve from another and is not the
+  // predecessor of a different item, since a chain is one step deep.
+  const claimOptions = $derived(
+    allItems()
+      .filter(item => item.id !== editingId && !item.claim_item_id && !allItems().some(other => other.claim_item_id === item.id))
+      .map(item => ({ value: item.id, label: item.name })),
   );
 
   // Comparison stats, worked out from the item's effects so they stay right as effects change.
@@ -759,6 +772,9 @@
     shopStocks = '';
     shopReset = '';
     rewardChance = '0';
+    shopStockLimit = '';
+    claimItemId = '';
+    savedStocks = '';
     applyRarityDefaults();
     editParam.value = 'new';
   }
@@ -792,8 +808,11 @@
     rewardable = item.is_rewardable;
     starter = item.is_starter;
     shopStocks = item.shop_stocks === null ? '' : String(item.shop_stocks);
+    shopStockLimit = item.shop_stock_limit === null ? '' : String(item.shop_stock_limit);
     shopReset = item.shop_reset_type ?? '';
     rewardChance = String(item.reward_chance);
+    claimItemId = item.claim_item_id ?? '';
+    savedStocks = shopStocks;
     editParam.value = item.id;
   }
 
@@ -905,6 +924,7 @@
       rewardable = false;
       price = '0';
       shopStocks = '';
+      shopStockLimit = '';
       shopReset = '';
       rewardChance = '0';
       requirementTree = [];
@@ -919,17 +939,19 @@
     else {
       price = '0';
       shopStocks = '';
+      shopStockLimit = '';
       shopReset = '';
     }
   }
 
-  // Taking a rarity's shop defaults: price, stock and restock. Used when a rarity is picked and when
-  // the item is made purchasable.
+  // Taking a rarity's shop defaults: price, stock, restock ceiling and restock. Used when a rarity is
+  // picked and when the item is made purchasable.
   function shopDefaultsFromRarity() {
     const rarity = defs?.rarities.find(row => row.id === rarityId);
     if (!rarity) return;
     price = String(rarity.default_shop_price);
     shopStocks = rarity.default_shop_stocks === null ? '' : String(rarity.default_shop_stocks);
+    shopStockLimit = rarity.default_shop_stocks === null ? '' : String(rarity.default_shop_stocks);
     shopReset = rarity.default_shop_reset ?? '';
   }
 
@@ -979,9 +1001,12 @@
     is_purchasable: purchasable,
     is_rewardable: rewardable,
     is_starter: starter,
-    shop_stocks: purchasable && shopStocks !== '' ? Number(shopStocks) : null,
+    // An untouched shelf is left out, so saving another field does not restock what players already bought.
+    ...(shopStocks !== savedStocks ? { shop_stocks: purchasable && shopStocks !== '' ? Number(shopStocks) : null } : {}),
+    shop_stock_limit: purchasable && shopStockLimit !== '' ? Number(shopStockLimit) : null,
     shop_reset_type: (purchasable && shopReset ? shopReset : null) as InvasionShopResetType | null,
     reward_chance: rewardable && !starter ? Number(rewardChance) || 0 : 0,
+    claim_item_id: claimItemId || null,
   });
 
   async function save() {
@@ -1443,7 +1468,7 @@
           <Toggle on={purchasable} label="Purchasable" disabled={starter} onclick={() => choosePurchasable(!purchasable)} />
         </div>
         {#if purchasable}
-          <div class="grid gap-4 sm:col-span-2 sm:grid-cols-3">
+          <div class="grid gap-4 sm:col-span-2 sm:grid-cols-4">
             <div>
               <span class={label}>Price</span>
               <Input
@@ -1458,15 +1483,27 @@
               {/if}
             </div>
             <div>
-              <span class={label}>Stock</span>
+              <span class={label}>Stock left</span>
               <Input
                 bind:value={shopStocks}
                 inputmode="numeric"
                 maxlength={5}
                 placeholder="Unlimited"
-                aria-label="Stock"
+                aria-label="Stock left"
                 oninput={restrictTo(onlyDigits, v => (shopStocks = v))}
               />
+            </div>
+            <div>
+              <span class={label}>Restock to</span>
+              <Input
+                bind:value={shopStockLimit}
+                inputmode="numeric"
+                maxlength={5}
+                placeholder="No restock"
+                aria-label="Restock ceiling"
+                oninput={restrictTo(onlyDigits, v => (shopStockLimit = v))}
+              />
+              <p class="mt-1.5 text-xs text-zinc-500">The shelf refills to this on each reset.</p>
             </div>
             <div>
               <span class={label}>Restock</span>
@@ -1474,6 +1511,13 @@
             </div>
           </div>
         {/if}
+        <div class="sm:col-span-2">
+          <span class={label}>Evolves from</span>
+          <Select bind:value={claimItemId} options={claimOptions} placeholder="No predecessor" label="Evolves from" class="w-full" />
+          <p class="mt-1.5 text-xs text-zinc-500">
+            Buying this item consumes one copy of the one picked here. A chain is one step deep, and the predecessor is used up.
+          </p>
+        </div>
         <div class="sm:col-span-2">
           <div class="flex items-center justify-between gap-3">
             <span
@@ -1857,7 +1901,7 @@
                 <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
                   <th class="{th} w-16">#</th>
                   <th class={th}>Name</th>
-                  <th class="{th} w-24" title="Mana cost">Mana</th>
+                  <th class="{th} w-24" title="Mana cost">MP</th>
                   <th class="{th} w-20" title="Cooldown">CD</th>
                   <th class="{th} w-36" title="Rarity, shop price and item type">Shop</th>
                   <th class="{th} w-40">Effects</th>

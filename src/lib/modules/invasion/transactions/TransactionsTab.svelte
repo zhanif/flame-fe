@@ -29,6 +29,7 @@
     refund: 'Refund',
     admin: 'Admin grant',
     grant: 'Grant',
+    claim: 'Claim',
   };
   const TYPE_TONES: Record<InvasionTransactionType, 'success' | 'warning' | 'neutral' | 'brand' | 'info' | 'accent'> = {
     purchase: 'info',
@@ -37,6 +38,7 @@
     refund: 'warning',
     admin: 'brand',
     grant: 'neutral',
+    claim: 'accent',
   };
   const TYPE_OPTIONS = (Object.keys(TYPE_LABELS) as InvasionTransactionType[]).map(value => ({
     value,

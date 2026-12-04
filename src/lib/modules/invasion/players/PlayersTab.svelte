@@ -10,6 +10,7 @@
   import RadarChart from '$lib/components/RadarChart.svelte';
   import RowMenu, { type RowMenuItem } from '$lib/components/RowMenu.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
+  import SegmentedControl from '$lib/components/SegmentedControl.svelte';
   import Select from '$lib/components/Select.svelte';
   import PlayersTableSkeleton from '$lib/modules/invasion/players/PlayersTableSkeleton.svelte';
   import { api } from '$lib/api/endpoints';
@@ -29,7 +30,21 @@
   import { urlNumber, urlParam } from '$lib/utils/url-param';
   import { toast } from '$lib/stores/toast.svelte';
   import { router } from '$lib/stores/router.svelte';
-  import { Backpack, Bot, GitCompareArrows, Info, Pencil, Plus, Search, SlidersHorizontal, Swords, Trash2, X } from '@lucide/svelte';
+  import {
+    Backpack,
+    Bot,
+    Coins,
+    GitCompareArrows,
+    Info,
+    PackageMinus,
+    Pencil,
+    Plus,
+    Search,
+    SlidersHorizontal,
+    Swords,
+    Trash2,
+    X,
+  } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { slide } from 'svelte/transition';
@@ -64,6 +79,13 @@
   const MAX_WEIGHT = 1000;
   const MAX_COMPARE = 5;
   const MAX_GRANT = 99;
+  const MAX_COIN_ADJUST = 1_000_000_000;
+  const MAX_REASON = 300;
+
+  const COIN_DIRECTIONS = [
+    { id: 'give', label: 'Give' },
+    { id: 'take', label: 'Take' },
+  ];
 
   const PLAYER_TYPE_OPTIONS = [
     { value: 'user', label: 'Users' },
@@ -195,6 +217,28 @@
 
   let removeTarget = $state<InvasionPlayer | null>(null);
   let removing = $state(false);
+
+  // Coins and items are moved by hand with a reason, the same two rules the bot enforces: the amount must
+  // be a whole number above zero, and the reason is required and kept in the audit log.
+  let coinTarget = $state<InvasionPlayer | null>(null);
+  let coinDirection = $state<'give' | 'take'>('give');
+  let coinAmount = $state('');
+  let coinReason = $state('');
+  let adjusting = $state(false);
+  const coinValid = $derived(
+    Number(coinAmount) >= 1 && Number(coinAmount) <= MAX_COIN_ADJUST && coinReason.trim().length > 0 && Boolean(coinTarget),
+  );
+
+  let revokeTarget = $state<{ player: InvasionPlayer; item: InvasionPlayerItem } | null>(null);
+  let revokeQuantity = $state('1');
+  let revokeReason = $state('');
+  let revoking = $state(false);
+  const revokeValid = $derived(
+    Boolean(revokeTarget) &&
+      Number(revokeQuantity) >= 1 &&
+      Number(revokeQuantity) <= (revokeTarget?.item.count ?? 0) &&
+      revokeReason.trim().length > 0,
+  );
 
   const botLevelValid = $derived(Number(botLevel) >= 1 && Number(botLevel) <= MAX_LEVEL);
   const botWeightsValid = $derived(
@@ -524,8 +568,63 @@
       icon: Backpack,
       onclick: () => (inventoryTarget?.id === player.id ? closeInventory() : openInventory(player)),
     });
+    items.push({ label: 'Coins', icon: Coins, onclick: () => openCoins(player) });
     if (isAdmin) items.push({ label: 'Remove', icon: Trash2, danger: true, onclick: () => (removeTarget = player) });
     return items;
+  }
+
+  function openCoins(player: InvasionPlayer) {
+    coinTarget = player;
+    coinDirection = 'give';
+    coinAmount = '';
+    coinReason = '';
+  }
+
+  async function saveCoins() {
+    if (!coinTarget || !coinValid) return;
+    const player = coinTarget;
+    const amount = coinDirection === 'give' ? Number(coinAmount) : -Number(coinAmount);
+    adjusting = true;
+    try {
+      const updated = await api.invasion.adjustPlayerCoins(guildId, player.id, { amount, reason: coinReason.trim() });
+      cache[updated.id] = updated;
+      players = players.map(entry => (entry.id === updated.id ? updated : entry));
+      coinTarget = null;
+      toast(
+        'success',
+        `${coinDirection === 'give' ? 'Gave' : 'Took'} ${Math.abs(amount).toLocaleString('en-US')} coins ${coinDirection === 'give' ? 'to' : 'from'} ${player.name}`,
+      );
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      adjusting = false;
+    }
+  }
+
+  function openRevoke(player: InvasionPlayer, item: InvasionPlayerItem) {
+    revokeTarget = { player, item };
+    revokeQuantity = '1';
+    revokeReason = '';
+  }
+
+  async function saveRevoke() {
+    if (!revokeTarget || !revokeValid) return;
+    const { player, item } = revokeTarget;
+    const quantity = Number(revokeQuantity);
+    revoking = true;
+    try {
+      const result = await api.invasion.revokePlayerItem(guildId, player.id, item.item_id, {
+        quantity,
+        reason: revokeReason.trim(),
+      });
+      inventory = result.items;
+      revokeTarget = null;
+      toast('success', `Took ${quantity} × ${titleCase(item.name)} from ${player.name}`);
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      revoking = false;
+    }
   }
 </script>
 
@@ -627,7 +726,7 @@
 {#snippet grantForm()}
   <div class="flex items-center gap-2">
     <Plus class="h-4 w-4 shrink-0 text-zinc-400" />
-    <h3 class="font-display text-sm font-bold text-zinc-100">Add item</h3>
+    <h3 class="font-display text-sm font-bold text-zinc-100">Mod Grant</h3>
   </div>
   <p class="mt-1.5 text-xs leading-relaxed text-zinc-500">
     Hands copies of one of this server's items to {inventoryTarget?.name ?? 'the player'}. Each copy starts with one use.
@@ -673,7 +772,7 @@
 
   <div class="mt-5 flex justify-end gap-2">
     <Button variant="ghost" onclick={() => (showGrant = false)} disabled={granting}>Cancel</Button>
-    <Button variant="primary" onclick={saveGrant} disabled={granting || !grantValid}>{granting ? 'Adding…' : 'Add item'}</Button>
+    <Button variant="primary" onclick={saveGrant} disabled={granting || !grantValid}>{granting ? 'Adding…' : 'Mod Grant'}</Button>
   </div>
 {/snippet}
 
@@ -800,11 +899,9 @@
                                 </p>
                               </div>
                               <div class="flex items-center gap-2">
-                                {#if isAdmin}
-                                  <Button variant="secondary" size="sm" onclick={() => (showGrant ? (showGrant = false) : openGrant())}>
-                                    <Plus class="h-3.5 w-3.5" />Add item
-                                  </Button>
-                                {/if}
+                                <Button variant="secondary" size="sm" onclick={() => (showGrant ? (showGrant = false) : openGrant())}>
+                                  <Plus class="h-3.5 w-3.5" />Mod Grant
+                                </Button>
                                 <Button variant="ghost" size="icon" onclick={closeInventory} aria-label="Close inventory" title="Close">
                                   <X class="h-3.5 w-3.5" />
                                 </Button>
@@ -831,6 +928,7 @@
                                         <th class="{th} w-16">Level</th>
                                         <th class="{th} w-36 text-right">Count</th>
                                         <th class="{th} w-36 text-right">Uses left</th>
+                                        <th class="{th} w-10"></th>
                                       </tr>
                                     </thead>
                                     <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
@@ -845,6 +943,7 @@
                                           <td class={td}>
                                             <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
                                           </td>
+                                          <td class={td}></td>
                                         </tr>
                                       {/each}
                                     </tbody>
@@ -860,6 +959,7 @@
                                         <th class="{th} w-16">Level</th>
                                         <th class="{th} w-36 text-right">Count</th>
                                         <th class="{th} w-36 text-right">Uses left</th>
+                                        <th class="{th} w-10"></th>
                                       </tr>
                                     </thead>
                                     <tbody class="divide-y divide-zinc-800/30">
@@ -875,10 +975,21 @@
                                           <td class="{td} text-right tabular-nums text-zinc-400"
                                             >{item.depreciating ? item.remaining_uses : '—'}</td
                                           >
+                                          <td class="{td} text-right">
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              onclick={() => openRevoke(player, item)}
+                                              aria-label="Revoke {titleCase(item.name)} from {player.name}"
+                                              title="Mod Revoke"
+                                            >
+                                              <PackageMinus class="h-3.5 w-3.5" />
+                                            </Button>
+                                          </td>
                                         </tr>
                                       {:else}
                                         <tr>
-                                          <td colspan="5" class="px-5 py-8 text-center text-xs text-zinc-500">
+                                          <td colspan="6" class="px-5 py-8 text-center text-xs text-zinc-500">
                                             {player.name} holds nothing right now. Items are won in a round.
                                           </td>
                                         </tr>
@@ -1057,4 +1168,104 @@
   {#if removeTarget?.type === 'user'}
     <p class="mt-2">They can register again with /invasion register.</p>
   {/if}
+</ConfirmModal>
+
+<ConfirmModal
+  show={Boolean(coinTarget)}
+  title={coinDirection === 'give' ? 'Give coins' : 'Take coins'}
+  confirmLabel={coinDirection === 'give' ? 'Give coins' : 'Take coins'}
+  busyLabel="Saving…"
+  icon={Coins}
+  tone={coinDirection === 'give' ? 'primary' : 'danger'}
+  busy={adjusting}
+  disabled={!coinValid}
+  onConfirm={saveCoins}
+  onClose={() => (coinTarget = null)}
+>
+  <p>
+    {coinDirection === 'give' ? 'Add coins to' : 'Take coins from'}
+    <strong class="text-zinc-200">{coinTarget?.name}</strong>, who holds
+    <strong class="text-zinc-200">{coinTarget?.coins.toLocaleString('en-US')}</strong> now. A balance can never go below zero, and the reason
+    is kept in the audit log.
+  </p>
+  <div class="mt-3 space-y-3">
+    <SegmentedControl
+      value={coinDirection}
+      options={COIN_DIRECTIONS}
+      label="Give or take"
+      onchange={value => (coinDirection = value === 'take' ? 'take' : 'give')}
+    />
+    <div class="grid gap-3 sm:grid-cols-[9rem_1fr]">
+      <div>
+        <span class={label}>Amount</span>
+        <Input
+          bind:value={coinAmount}
+          inputmode="numeric"
+          maxlength={10}
+          placeholder="0"
+          aria-label="Coin amount"
+          oninput={restrictTo(onlyDigits, value => (coinAmount = value))}
+          disabled={adjusting}
+        />
+        {#if coinAmount !== '' && (Number(coinAmount) < 1 || Number(coinAmount) > MAX_COIN_ADJUST)}
+          <p class="mt-1.5 text-[11px] text-red-400">1 to {MAX_COIN_ADJUST.toLocaleString('en-US')} coins.</p>
+        {/if}
+      </div>
+      <div>
+        <span class={label}>Reason</span>
+        <Input bind:value={coinReason} maxlength={MAX_REASON} placeholder="Why the coins change" aria-label="Reason" disabled={adjusting} />
+        {#if !coinReason.trim()}
+          <p class="mt-1.5 text-[11px] text-zinc-500">A reason is required.</p>
+        {/if}
+      </div>
+    </div>
+  </div>
+</ConfirmModal>
+
+<ConfirmModal
+  show={Boolean(revokeTarget)}
+  title="Mod Revoke item"
+  confirmLabel="Revoke item"
+  busyLabel="Revoking…"
+  icon={PackageMinus}
+  busy={revoking}
+  disabled={!revokeValid}
+  onConfirm={saveRevoke}
+  onClose={() => (revokeTarget = null)}
+>
+  <p>
+    Takes copies of <strong class="text-zinc-200">{titleCase(revokeTarget?.item.name ?? '')}</strong> away from
+    <strong class="text-zinc-200">{revokeTarget?.player.name}</strong>, who holds
+    <strong class="text-zinc-200">{revokeTarget?.item.count ?? 0}</strong>. The reason is kept in the audit log.
+  </p>
+  <div class="mt-3 grid gap-3 sm:grid-cols-[9rem_1fr]">
+    <div>
+      <span class={label}>Quantity</span>
+      <Input
+        bind:value={revokeQuantity}
+        inputmode="numeric"
+        maxlength={2}
+        placeholder="1"
+        aria-label="Revoke quantity"
+        oninput={restrictTo(onlyDigits, value => (revokeQuantity = value))}
+        disabled={revoking}
+      />
+      {#if revokeQuantity !== '' && (Number(revokeQuantity) < 1 || Number(revokeQuantity) > (revokeTarget?.item.count ?? 0))}
+        <p class="mt-1.5 text-[11px] text-red-400">1 to {revokeTarget?.item.count ?? 0} copies.</p>
+      {/if}
+    </div>
+    <div>
+      <span class={label}>Reason</span>
+      <Input
+        bind:value={revokeReason}
+        maxlength={MAX_REASON}
+        placeholder="Why the item is removed"
+        aria-label="Reason"
+        disabled={revoking}
+      />
+      {#if !revokeReason.trim()}
+        <p class="mt-1.5 text-[11px] text-zinc-500">A reason is required.</p>
+      {/if}
+    </div>
+  </div>
 </ConfirmModal>

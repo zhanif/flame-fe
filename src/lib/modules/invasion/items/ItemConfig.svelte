@@ -3,6 +3,7 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import ChipPicker from '$lib/components/ChipPicker.svelte';
+  import Combobox from '$lib/components/Combobox.svelte';
   import ConfirmModal from '$lib/components/ConfirmModal.svelte';
   import Emoji from '$lib/components/Emoji.svelte';
   import Input from '$lib/components/Input.svelte';
@@ -38,7 +39,7 @@
   import { pageTone } from '$lib/nav';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
-  import { caps, label, tile, toneText } from '$lib/ui';
+  import { caps, label, toneText } from '$lib/ui';
   import { titleCase } from '$lib/utils/string';
   import { urlParam } from '$lib/utils/url-param';
   import {
@@ -128,6 +129,17 @@
     ),
   );
   const effects = $derived(meta?.effects ?? []);
+  const releases = $derived(meta?.releases ?? []);
+  const releaseOf = (key: string | null) => (key ? (releases.find(release => release.key === key) ?? null) : null);
+  const releaseOptions = $derived([
+    { value: '', label: 'No release', hint: 'the technique lands plainly' },
+    ...releases.map(release => ({
+      value: release.key,
+      label: release.name,
+      hint: release.description,
+      keywords: release.bases.join(' '),
+    })),
+  ]);
   // The reference list reads domain by domain, the order the module itself resolves an item's icon
   // with, so a reader looks up a kind of effect instead of scanning every definition in one run.
   const effectGroups = $derived(
@@ -236,6 +248,13 @@
   let rShopReset = $state('');
   let rRewardChance = $state('0');
 
+  // What reaching each level above the first costs, one box per level. The server tops up anything missing.
+  const UPGRADE_LEVELS = [2, 3, 4, 5] as const;
+
+  const emptyUpgradeCosts = (): string[] => UPGRADE_LEVELS.map(() => '0');
+
+  let rUpgradeCosts = $state(emptyUpgradeCosts());
+
   // What using an item of the rarity costs in stamina, one box per kind of user.
   const STAMINA_SIDES = [
     { key: 'user', label: 'Member' },
@@ -269,6 +288,7 @@
 
   let aName = $state('');
   let aComposite: string[] = $state([]);
+  let aRelease = $state('');
 
   // General: the config carries the alias threshold; the rest of the config is sent back untouched.
   let config = $state<InvasionConfig | null>(null);
@@ -384,6 +404,7 @@
         level: row.level,
         emoji: { ...row.emoji, [field]: mention },
         default_shop_price: row.default_shop_price,
+        upgrade_costs: row.upgrade_costs,
         default_shop_stocks: row.default_shop_stocks,
         default_shop_reset: row.default_shop_reset,
         default_reward_chance: row.default_reward_chance,
@@ -396,6 +417,7 @@
         name: row.name,
         composite: row.composite,
         emoji: { ...row.emoji, [field]: mention },
+        release_effect_key: row.release_effect_key,
       });
     } else {
       return false;
@@ -435,7 +457,7 @@
     try {
       const uploaded = await api.invasion.uploadEmoji(guildId, {
         kind: 'effect',
-        name: target.name,
+        name: target.key,
         disabled: effectUploadDisabled,
         image: dataUrl,
       });
@@ -454,7 +476,7 @@
     try {
       await api.invasion.updateEffectEmoji(guildId, key, { [disabled ? 'discord_disabled' : 'discord']: null });
       await refresh();
-      toast('success', 'Emoji removed');
+      toast('success', 'Emoji removed from the bot');
     } catch (e: any) {
       toast('error', e.reason?.message ?? e.message ?? 'Could not remove the emoji');
     }
@@ -470,6 +492,7 @@
     rShopStocks = '';
     rShopReset = '';
     rRewardChance = '0';
+    rUpgradeCosts = emptyUpgradeCosts();
     rStamina = emptyStamina();
     emoji = emptyEmoji();
     metaParam.value = 'new:rarity';
@@ -485,6 +508,7 @@
     rShopStocks = row.default_shop_stocks === null ? '' : String(row.default_shop_stocks);
     rShopReset = row.default_shop_reset ?? '';
     rRewardChance = String(row.default_reward_chance);
+    rUpgradeCosts = UPGRADE_LEVELS.map((_, index) => String(row.upgrade_costs?.[index] ?? 0));
     rStamina = {
       user: String(row.stamina_consumption?.user ?? 0),
       mission: String(row.stamina_consumption?.system?.mission ?? 0),
@@ -502,6 +526,7 @@
     editId = null;
     aName = '';
     aComposite = [];
+    aRelease = '';
     emoji = emptyEmoji();
     metaParam.value = 'new:affinity';
   }
@@ -512,6 +537,7 @@
     editId = row.id;
     aName = row.name;
     aComposite = [...row.composite];
+    aRelease = row.release_effect_key ?? '';
     emoji = emojiToDraft(row.emoji);
     metaParam.value = row.id;
   }
@@ -596,6 +622,7 @@
           level: Number(rLevel) || 1,
           emoji: draftToEmoji(emoji),
           default_shop_price: Number(rShopPrice) || 0,
+          upgrade_costs: rUpgradeCosts.map(value => Number(value) || 0),
           default_shop_stocks: rShopStocks === '' ? null : Number(rShopStocks),
           default_shop_reset: (rShopReset || null) as InvasionShopResetType | null,
           default_reward_chance: Number(rRewardChance) || 0,
@@ -605,7 +632,12 @@
         else await api.invasion.createRarity(guildId, input);
         toast('success', editId ? 'Rarity saved' : 'Rarity added');
       } else if (editKind === 'affinity') {
-        const input = { name: aName.trim(), composite: aComposite, emoji: draftToEmoji(emoji) };
+        const input = {
+          name: aName.trim(),
+          composite: aComposite,
+          emoji: draftToEmoji(emoji),
+          release_effect_key: aRelease || null,
+        };
         if (editId) await api.invasion.updateAffinity(guildId, editId, input);
         else await api.invasion.createAffinity(guildId, input);
         toast('success', editId ? 'Element saved' : 'Element added');
@@ -863,6 +895,30 @@
 
   <div class="mt-4 border-t border-zinc-800/40 pt-4">
     <div class="flex items-center gap-2">
+      <Sparkles class="h-4 w-4 {toneText[tone()]}" />
+      <p class="{caps} text-zinc-300">Upgrade costs</p>
+    </div>
+    <p class="mt-1 text-xs text-zinc-500">
+      What improving a technique of this rarity costs at each level, in coins. A level left at 0 is not offered for upgrade.
+    </p>
+    <div class="mt-3 grid gap-4 sm:grid-cols-2">
+      {#each UPGRADE_LEVELS as level, index (level)}
+        <div>
+          <span class={label}>Level {level}</span>
+          <Input
+            bind:value={rUpgradeCosts[index]}
+            inputmode="numeric"
+            maxlength={9}
+            aria-label="Cost to reach level {level}"
+            oninput={restrictTo(onlyDigits, v => (rUpgradeCosts[index] = v))}
+          />
+        </div>
+      {/each}
+    </div>
+  </div>
+
+  <div class="mt-4 border-t border-zinc-800/40 pt-4">
+    <div class="flex items-center gap-2">
       <Zap class="h-4 w-4 {toneText[tone()]}" />
       <p class="{caps} text-zinc-300">Stamina consumption</p>
     </div>
@@ -900,6 +956,8 @@
       <span class={label}>Name</span>
       <Input bind:value={aName} maxlength={50} placeholder="Fire" aria-label="Element name" />
     </div>
+  </div>
+  <div class="mt-4 grid gap-4 sm:grid-cols-2">
     <div>
       <span class={label}>Built from</span>
       <ChipPicker
@@ -910,8 +968,16 @@
         label="Base elements"
       />
     </div>
+    <div>
+      <span class={label}>Nature release</span>
+      <Combobox bind:value={aRelease} options={releaseOptions} placeholder="No release" label="Nature release" />
+    </div>
   </div>
   <p class="mt-1.5 text-xs text-zinc-500">Leave it empty to make a base element. A combined element is built from base elements only.</p>
+  <p class="mt-1.5 text-xs text-zinc-500">
+    A landed technique of this element may put the release on an enemy instead of striking plainly: 5% at level 1, 10% at level 2, 20% at
+    level 3, 30% at level 4 and 40% at level 5.
+  </p>
   <div class="mt-4">{@render emojiFields()}</div>
 {/snippet}
 
@@ -1078,6 +1144,7 @@
             {:else}
               <div class="divide-y divide-zinc-800/40">
                 {#each affinities as row (row.id)}
+                  {@const release = releaseOf(row.release_effect_key)}
                   <div>
                     <div class="flex items-center gap-3 px-1 py-3">
                       <div class="min-w-0 flex-1">
@@ -1090,6 +1157,11 @@
                             ? `Built from ${row.composite.map(affinityName).map(titleCase).join(' + ')}`
                             : 'Base element'}
                         </p>
+                        {#if release}
+                          <p class="mt-0.5 truncate text-xs text-zinc-500">
+                            <span class="text-zinc-400">{release.name}</span> · 5% → 40% by level · {release.description}
+                          </p>
+                        {/if}
                       </div>
                       {#if isAdmin}
                         <div class="flex shrink-0 gap-1">
@@ -1312,7 +1384,7 @@
 <AttachmentModal
   show={effectUploadKey !== null}
   title={effectUploadDisabled ? 'Upload the off variant' : 'Upload the effect emoji'}
-  hint="It is registered on the bot as an application emoji named after the effect, with _d for the off variant. PNG, JPG or GIF, at most 256 KB."
+  hint="It is registered on the bot as an application emoji named after the effect's key, such as effect_woken_up, with _d for the off variant. PNG, JPG or GIF, at most 256 KB."
   maxBytes={256 * 1024}
   busy={effectUploading}
   error={effectUploadError}

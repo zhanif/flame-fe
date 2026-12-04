@@ -725,7 +725,7 @@ export interface InvasionPlayer {
   created_at: string;
 }
 
-export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant';
+export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant' | 'claim';
 
 export type InvasionRoundType =
   | 'raid'
@@ -756,6 +756,44 @@ export interface InvasionRound {
   channel_type: number | null;
   player_count: number;
   created_at: string;
+}
+
+export type InvasionRoundPlayerStatus = 'alive' | 'dead';
+export type InvasionRoundPlayerOutcome = 'win' | 'draw' | 'lose';
+
+/** One fighter in a round's roster. A member's name and avatar are read from Discord; a system player keeps
+ *  its stored name. `effects` is how many effects are on it right now. */
+export interface InvasionRoundRosterPlayer {
+  id: string;
+  player_id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  type: InvasionPlayerType;
+  team: number;
+  rank: number;
+  level: number;
+  hp: number;
+  max_hp: number;
+  mana: number;
+  max_mana: number;
+  attack: number;
+  defense: number;
+  agility: number;
+  stamina: number;
+  accuracy: number;
+  status: InvasionRoundPlayerStatus;
+  outcome: InvasionRoundPlayerOutcome | null;
+  damage_dealt: number;
+  effects: number;
+  joined_at: string;
+}
+
+/** A round and its fighters, for the roster accordion. */
+export interface InvasionRoundRoster {
+  round: InvasionRound;
+  players: InvasionRoundRosterPlayer[];
+  total: number;
 }
 
 /** A row of the invasion transaction table: one coin movement, or one item grant. `item_name` is the
@@ -908,6 +946,8 @@ export interface InvasionAffinity {
   /** Ids of the base elements this one combines; empty for a base element. */
   composite: string[];
   emoji: InvasionEmoji;
+  /** The nature release a landed technique of this element may apply, or null for none. */
+  release_effect_key: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -921,6 +961,8 @@ export interface InvasionRarity {
   emoji: InvasionEmoji;
   /** Seeds a new item's transaction props; an item may still override them. */
   default_shop_price: number;
+  /** What upgrading an item of this rarity costs at each level above the first, in coins, from level 2. */
+  upgrade_costs: number[];
   default_shop_stocks: number | null;
   default_shop_reset: InvasionShopResetType | null;
   default_reward_chance: number;
@@ -1001,8 +1043,13 @@ export interface InvasionItem {
   is_purchasable: boolean;
   is_rewardable: boolean;
   is_starter: boolean;
+  /** What is on the shelf right now. */
   shop_stocks: number | null;
+  /** The ceiling a restock returns `shop_stocks` to; null never restocks. */
+  shop_stock_limit: number | null;
   shop_reset_type: InvasionShopResetType | null;
+  /** The item this one evolves from; buying it consumes a copy of that item. */
+  claim_item_id: string | null;
   /** Percent chance (0-100) the item drops when awarded. Only meaningful while rewardable. */
   reward_chance: number;
   wishlist_count: number;
@@ -1030,14 +1077,28 @@ export interface InvasionItemInput {
   is_rewardable?: boolean;
   is_starter?: boolean;
   shop_stocks?: number | null;
+  shop_stock_limit?: number | null;
   shop_reset_type?: InvasionShopResetType | null;
   reward_chance?: number;
+  claim_item_id?: string | null;
 }
 
 export interface InvasionItemMeta {
   affinities: InvasionAffinity[];
   rarities: InvasionRarity[];
   effects: InvasionItemEffect[];
+  releases: InvasionRelease[];
+}
+
+/** One base rule a release carries; a combined release is the union of the bases it names. */
+export type InvasionReleaseBase = 'heat' | 'drown' | 'shock' | 'repel' | 'void' | 'origin' | 'weight';
+
+/** A nature release an element may link to: what it does, on the victim of a landed technique. */
+export interface InvasionRelease {
+  key: string;
+  name: string;
+  description: string;
+  bases: InvasionReleaseBase[];
 }
 
 export interface InvasionRarityInput {
@@ -1045,6 +1106,7 @@ export interface InvasionRarityInput {
   level: number;
   emoji?: Partial<InvasionEmoji>;
   default_shop_price?: number;
+  upgrade_costs?: number[];
   default_shop_stocks?: number | null;
   default_shop_reset?: InvasionShopResetType | null;
   default_reward_chance?: number;
@@ -1055,6 +1117,7 @@ export interface InvasionAffinityInput {
   name: string;
   composite?: string[];
   emoji?: Partial<InvasionEmoji>;
+  release_effect_key?: string | null;
 }
 
 /** The image dropped on a Discord emoji field. The server builds the emoji name from the kind and the
@@ -1320,6 +1383,10 @@ export const api = {
     removePlayer: (guildId: string, id: string) => apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/${id}`, 'DELETE'),
     playerItems: (guildId: string, id: string) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`),
+    adjustPlayerCoins: (guildId: string, id: string, input: { amount: number; reason: string }) =>
+      apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}/coins`, 'POST', input),
+    revokePlayerItem: (guildId: string, id: string, itemId: string, input: { quantity: number; reason: string }) =>
+      apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items/${itemId}`, 'DELETE', input),
     transactions: (guildId: string, query: { page: number; limit: number; search?: string; type?: InvasionTransactionType }) =>
       apiCall<{ transactions: InvasionTransaction[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/transactions?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
@@ -1329,6 +1396,15 @@ export const api = {
         `/guilds/${guildId}/m/invasion/rounds?page=${query.page}&limit=${query.limit}${query.type ? `&type=${query.type}` : ''}${query.status ? `&status=${query.status}` : ''}`,
       ),
     stopRound: (guildId: string) => apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/stop`, 'POST'),
+    roundRoster: (guildId: string, id: string, query: { search?: string; status?: InvasionRoundPlayerStatus }) => {
+      const params = new URLSearchParams();
+      if (query.search) params.set('search', query.search);
+      if (query.status) params.set('status', query.status);
+      const text = params.toString();
+      return apiCall<InvasionRoundRoster>(`/guilds/${guildId}/m/invasion/rounds/${id}/players${text ? `?${text}` : ''}`);
+    },
+    resurrectRoundPlayer: (guildId: string, id: string, playerId: string) =>
+      apiCall<{ revived: boolean }>(`/guilds/${guildId}/m/invasion/rounds/${id}/players/${playerId}/resurrect`, 'POST'),
     grantPlayerItem: (guildId: string, id: string, input: { item_id: string; quantity: number }) =>
       apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`, 'POST', input),
     saveConfig: (guildId: string, patch: Record<string, unknown>) =>
