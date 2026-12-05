@@ -324,14 +324,39 @@
 
   // Comparison stats, worked out from the item's effects so they stay right as effects change.
   // Burst is the instant power, buff and debuff the summed buff/debuff power, and the two
-  // efficiencies spread the total power over the shop price and the cooldown. An item that is not
-  // sold has no cost to spend, so its cost efficiency is 0. Duration is the longest an effect lasts,
-  // without units: 0 means a permanent effect, which the panel shows as infinity.
+  // efficiencies spread the item's normalized power over the shop price and the cooldown. An item
+  // that is not sold has no cost to spend, so its cost efficiency is 0. Duration is the longest an
+  // effect lasts, without units: 0 means a permanent effect, which the panel shows as infinity.
+  //
+  // Raw values cannot be summed across measures: a 10,000 strike next to a 5% buff would make the
+  // efficiencies explode for the strike and vanish for the buff. Each effect is therefore read on a
+  // 0-100 scale first: a flat number against its own ceiling, a percent against 100, a multiplier by
+  // how far it moves from 1.
+  const effectPoints = (ref: InvasionItemEffectRef): number => {
+    const entry = valueEntryOf(ref.key, ref.value_type);
+    if (!entry || ref.value_type === 'none') return 0;
+    const value = Math.abs(ref.value);
+    let points: number;
+    if (ref.value_type === 'multiplier') {
+      points =
+        value >= 1
+          ? entry.max > 1
+            ? ((value - 1) / (entry.max - 1)) * 100
+            : 0
+          : entry.min < 1
+            ? ((1 - value) / (1 - entry.min)) * 100
+            : 0;
+    } else {
+      points = entry.max > 0 ? (value / entry.max) * 100 : 0;
+    }
+    return Math.min(100, points);
+  };
   function statsOf(item: InvasionItem) {
     let burst = 0;
     let buff = 0;
     let debuff = 0;
     let turns = 0;
+    let power = 0;
     for (const ref of item.effects) {
       const definition = effectOf(ref.key);
       if (!definition) continue;
@@ -339,6 +364,7 @@
       if (definition.type === 'instant') burst += value;
       else if (definition.type === 'buff') buff += value;
       else if (definition.type === 'debuff') debuff += value;
+      power += effectPoints(ref);
       turns = ref.lasting_turns === 0 ? Infinity : Math.max(turns, ref.lasting_turns);
     }
     const total = burst + buff + debuff;
@@ -348,8 +374,9 @@
       debuff,
       total,
       turns,
-      cost: item.is_purchasable ? total / Math.max(item.price, 1) : 0,
-      cooldown: total / Math.max(item.cooldown, 1),
+      // Points per 1,000 coins and points per cooldown turn, so both read on a human scale.
+      cost: item.is_purchasable ? (power * 1000) / Math.max(item.price, 1) : 0,
+      cooldown: power / Math.max(item.cooldown, 1),
     };
   }
 
@@ -441,20 +468,6 @@
   function clearFilters() {
     for (const param of FILTER_PARAMS) param.value = '';
     pageParam.value = 1;
-  }
-
-  function inspect(item: InvasionItem) {
-    inspectParam.value = item.id;
-    compareParam.value = '';
-  }
-
-  function toggleInspect(item: InvasionItem) {
-    if (inspectParam.value === item.id) {
-      inspectParam.value = '';
-      compareParam.value = '';
-    } else {
-      inspect(item);
-    }
   }
 
   // The compare icon adds the row to the comparison set (the inspected item plus up to four others).
@@ -611,8 +624,13 @@
       { label: 'Burst', title: 'Burst power', value: formatNumber(stats.burst), raw: stats.burst },
       { label: 'Buff', title: 'Buff power', value: formatNumber(stats.buff), raw: stats.buff },
       { label: 'Debuff', title: 'Debuff power', value: formatNumber(stats.debuff), raw: stats.debuff },
-      { label: 'CD-Eff', title: 'CD efficiency', value: formatNumber(stats.cooldown), raw: stats.cooldown },
-      { label: 'Cost-Eff', title: 'Cost efficiency', value: formatNumber(stats.cost), raw: stats.cost },
+      { label: 'CD-Eff', title: 'CD efficiency (points per cooldown turn)', value: formatNumber(stats.cooldown), raw: stats.cooldown },
+      {
+        label: 'Cost-Eff',
+        title: 'Cost efficiency (points per 1,000 coins)',
+        value: item.is_purchasable ? formatNumber(stats.cost) : '—',
+        raw: stats.cost,
+      },
       {
         label: 'Duration',
         title: 'Duration in turns',
@@ -1142,29 +1160,43 @@
   {/if}
 {/snippet}
 
-{#snippet form()}
-  <div class="flex items-center gap-1 border-b border-zinc-800/60" role="tablist" aria-label="Item form section">
-    {#each FORM_TABS as tab (tab.id)}
-      {@const active = formParam.value === tab.id}
-      <button
-        type="button"
-        role="tab"
-        aria-selected={active}
-        onclick={() => (formParam.value = tab.id)}
-        class="relative -mb-px inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-orange-500/50 {active
-          ? 'text-zinc-100'
-          : 'text-zinc-500 hover:text-zinc-300'}"
-      >
-        <tab.icon class="h-3.5 w-3.5 {active ? toneText[tone()] : ''}" />
-        {tab.label}
-        <span
-          class="absolute inset-x-1 -bottom-px h-0.5 rounded-full transition-colors {active
-            ? 'bg-current ' + toneText[tone()]
-            : 'bg-transparent'}"
-          aria-hidden="true"
-        ></span>
-      </button>
-    {/each}
+{#snippet form(target: InvasionItem | null = null)}
+  <div class="flex items-center justify-between gap-3 border-zinc-800/60">
+    <div class="flex items-center gap-1" role="tablist" aria-label="Item form section">
+      {#each FORM_TABS as tab (tab.id)}
+        {@const active = formParam.value === tab.id}
+        {@const Icon = tab.icon}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={active}
+          onclick={() => (formParam.value = tab.id)}
+          class="relative -mb-px inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/50 {active
+            ? 'text-zinc-100'
+            : 'text-zinc-500 hover:text-zinc-300'}"
+        >
+          <Icon class="h-3.5 w-3.5" />
+          {tab.label}
+          <span
+            class="absolute inset-x-1 -bottom-px h-0.5 rounded-full transition-colors {active ? 'bg-blue-500' : 'bg-transparent'}"
+            aria-hidden="true"
+          ></span>
+        </button>
+      {/each}
+    </div>
+    {#if target}
+      <div class="flex shrink-0 items-center gap-1">
+        <Button
+          variant="danger"
+          size="icon"
+          onclick={() => (removeTarget = target)}
+          aria-label="Remove {titleCase(target.name)}"
+          title="Remove item"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    {/if}
   </div>
   {#if formParam.value === 'general'}
     <div class="mt-5">
@@ -1914,16 +1946,15 @@
                   {@const icon = itemIconOf(item)}
                   {@const itemCompareTone = compareTone(item.id)}
                   {@const full = Boolean(inspected) && comparedIds.length >= MAX_COMPARE - 1}
-                  <tr class="transition-colors {inspectParam.value === item.id ? 'bg-zinc-800/40' : 'hover:bg-zinc-800/30'}">
+                  <tr
+                    class="border-l-2 transition-colors {isAdmin ? 'cursor-pointer' : ''} {editingId === item.id
+                      ? 'border-blue-500/70 bg-blue-500/5'
+                      : 'border-transparent hover:bg-zinc-800/30'}"
+                    onclick={() => isAdmin && toggle(item)}
+                  >
                     <td class="{cell} text-zinc-500">{(page - 1) * limit + i + 1}</td>
                     <td class={cell}>
-                      <button
-                        type="button"
-                        class="block w-full text-left"
-                        onclick={() => toggleInspect(item)}
-                        aria-label="Inspect {titleCase(item.name)}"
-                        title="Inspect"
-                      >
+                      <span class="block w-full">
                         <span class="flex items-center gap-2 truncate">
                           {#if icon}<Emoji emoji={icon} size="h-4 w-4" />{/if}
                           <span class="truncate text-xs font-semibold text-zinc-100">{titleCase(item.name)}</span>
@@ -1931,7 +1962,7 @@
                         <span class="block truncate text-[11px] text-zinc-500"
                           >{item.aliases.length ? item.aliases.join(', ') : item.key}</span
                         >
-                      </button>
+                      </span>
                     </td>
                     <td class="{cell} tabular-nums {item.mana_cost ? 'text-zinc-200' : 'text-zinc-500'}">{formatNumber(item.mana_cost)}</td>
                     <td class="{cell} tabular-nums {item.cooldown ? 'text-zinc-200' : 'text-zinc-500'}">{formatNumber(item.cooldown)}</td>
@@ -1964,7 +1995,10 @@
                           variant="ghost"
                           size="icon"
                           disabled={!itemCompareTone && full}
-                          onclick={() => toggleCompare(item)}
+                          onclick={event => {
+                            event.stopPropagation();
+                            toggleCompare(item);
+                          }}
                           aria-label="Compare {titleCase(item.name)}"
                           title={inspectParam.value === item.id
                             ? 'Cancel inspection'
@@ -1980,20 +2014,17 @@
                           <Button
                             variant="ghost"
                             size="icon"
-                            onclick={() => toggle(item)}
+                            onclick={event => {
+                              event.stopPropagation();
+                              toggle(item);
+                            }}
                             aria-label={editingId === item.id ? `Close ${titleCase(item.name)}` : `Edit ${titleCase(item.name)}`}
+                            aria-expanded={editingId === item.id}
                             title={editingId === item.id ? 'Close' : 'Edit'}
                           >
-                            <Pencil class="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onclick={() => (removeTarget = item)}
-                            aria-label="Remove {titleCase(item.name)}"
-                            title="Remove"
-                          >
-                            <Trash2 class="h-3.5 w-3.5" />
+                            <ChevronDown
+                              class="h-4 w-4 transition-transform duration-200 {editingId === item.id ? 'rotate-180 text-blue-400' : ''}"
+                            />
                           </Button>
                         {/if}
                       </div>
@@ -2001,9 +2032,9 @@
                   </tr>
                   {#if isAdmin && editingId === item.id}
                     <tr>
-                      <td colspan="9" class="p-0">
+                      <td colspan="7" class="p-0">
                         <div class="border-t border-zinc-800/40 bg-zinc-800/10 p-5" transition:slide={{ duration: 220, easing: cubicOut }}>
-                          {@render form()}
+                          {@render form(item)}
                         </div>
                       </td>
                     </tr>

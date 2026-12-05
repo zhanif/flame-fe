@@ -19,6 +19,7 @@
           <th class="{th} w-36">MVP by</th>
           <th class="{th} w-40">Channel</th>
           <th class="{th} w-48">Started</th>
+          <th class="{th} w-12"></th>
         </tr>
       </thead>
       <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
@@ -36,6 +37,7 @@
             <td class={td}><div class="h-3 w-24 rounded bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="h-6 w-28 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="h-3 w-32 rounded bg-zinc-800/40 animate-pulse"></div></td>
+            <td class={td}><div class="ml-auto h-6 w-6 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
           </tr>
         {/each}
       </tbody>

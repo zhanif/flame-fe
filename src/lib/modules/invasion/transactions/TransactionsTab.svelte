@@ -4,7 +4,9 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import Input from '$lib/components/Input.svelte';
+  import Modal from '$lib/components/Modal.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
+  import ScrollPanel from '$lib/components/ScrollPanel.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import Select from '$lib/components/Select.svelte';
   import TransactionsTableSkeleton from '$lib/modules/invasion/transactions/TransactionsTableSkeleton.svelte';
@@ -13,8 +15,9 @@
   import { router } from '$lib/stores/router.svelte';
   import { toast } from '$lib/stores/toast.svelte';
   import { label, td, th } from '$lib/ui';
+  import { titleCase } from '$lib/utils/string';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
-  import { RefreshCw, Search, SlidersHorizontal, X } from '@lucide/svelte';
+  import { Eye, RefreshCw, Search, SlidersHorizontal, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
 
   // The coin and item history of the invasion. Each row is one movement: a purchase, a sale, a reward,
@@ -29,6 +32,7 @@
     refund: 'Refund',
     admin: 'Admin grant',
     grant: 'Grant',
+    upgrade: 'Upgrade',
     claim: 'Claim',
   };
   const TYPE_TONES: Record<InvasionTransactionType, 'success' | 'warning' | 'neutral' | 'brand' | 'info' | 'accent'> = {
@@ -38,8 +42,17 @@
     refund: 'warning',
     admin: 'brand',
     grant: 'neutral',
+    upgrade: 'info',
     claim: 'accent',
   };
+  // A type this dashboard does not know yet still reads on the table instead of leaving the column empty:
+  // the raw value is shown in title case and takes the neutral tone until it gets a label of its own.
+  function typeLabel(type: string): string {
+    return TYPE_LABELS[type as InvasionTransactionType] ?? type.replace(/_/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
+  }
+  function typeTone(type: string) {
+    return TYPE_TONES[type as InvasionTransactionType] ?? 'neutral';
+  }
   const TYPE_OPTIONS = (Object.keys(TYPE_LABELS) as InvasionTransactionType[]).map(value => ({
     value,
     label: TYPE_LABELS[value],
@@ -124,6 +137,37 @@
     const text = Math.abs(amount).toLocaleString('en-US');
     return amount > 0 ? `+${text}` : `−${text}`;
   };
+
+  // What a row's detail reads like in the detail view: the reason a moderator typed when they moved the coins
+  // or the item by hand, otherwise the movement's own explanation (a transaction otherwise keeps what moved
+  // and when, the phrasing belongs to the type).
+  const TYPE_HINTS: Record<string, string> = {
+    purchase: 'Bought from the shop.',
+    sale: 'Sold back to the shop.',
+    reward: 'Won from a round.',
+    refund: 'Returned by the shop.',
+    admin: 'Changed by hand in the dashboard.',
+    grant: 'Granted by an admin.',
+    upgrade: 'An item was improved to a higher level.',
+    claim: 'An evolved item was bought and consumed its predecessor.',
+  };
+  const typeHint = (transaction: InvasionTransaction) =>
+    transaction.reason?.trim() || TYPE_HINTS[transaction.type] || 'A coin or item movement.';
+
+  const fullWhen = (ts: string) =>
+    new Date(ts).toLocaleString('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+
+  // The row whose detail modal is open. The modal owns no data of its own: it reads the same view the
+  // table rendered, so a page change closes nothing it would then have to refetch.
+  let detail = $state<InvasionTransaction | null>(null);
 </script>
 
 <div class="space-y-5">
@@ -153,6 +197,7 @@
                   <th class="{th} w-32">Type</th>
                   <th class="{th} w-28 text-right">Coins</th>
                   <th class="{th} w-44">When</th>
+                  <th class="{th} w-12"></th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-zinc-800/30">
@@ -175,10 +220,12 @@
                       </div>
                     </td>
                     <td class={td}>
-                      <span class="block truncate text-xs text-zinc-200">{transaction.item_name ?? 'Coins'}</span>
+                      <span class="block truncate text-xs text-zinc-200"
+                        >{transaction.item_name ? titleCase(transaction.item_name) : 'Coins'}</span
+                      >
                     </td>
                     <td class={td}>
-                      <Badge tone={TYPE_TONES[transaction.type]}>{TYPE_LABELS[transaction.type]}</Badge>
+                      <Badge tone={typeTone(transaction.type)}>{typeLabel(transaction.type)}</Badge>
                     </td>
                     <td
                       class="{td} text-right tabular-nums {transaction.amount > 0
@@ -190,10 +237,21 @@
                       {signedCoins(transaction.amount)}
                     </td>
                     <td class="{td} text-zinc-400">{when(transaction.created_at)}</td>
+                    <td class="{td} text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onclick={() => (detail = transaction)}
+                        aria-label="View details of this transaction"
+                        title="Details"
+                      >
+                        <Eye class="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
                   </tr>
                 {:else}
                   <tr>
-                    <td colspan="5" class="px-5 py-12 text-center">
+                    <td colspan="6" class="px-5 py-12 text-center">
                       <p class="text-sm font-semibold text-zinc-300">{filtering ? 'No transactions match' : 'No transactions yet'}</p>
                       <p class="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
                         {filtering
@@ -255,4 +313,56 @@
       </div>
     </Card>
   </div>
+
+  <Modal show={detail !== null} onClose={() => (detail = null)}>
+    {#if detail}
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <Avatar src={detail.player_avatar_url} name={detail.player_name} id={detail.player_user_id || detail.player_id} size="sm" />
+          <span class="min-w-0 leading-4">
+            <span class="block truncate text-sm font-semibold text-zinc-100">{detail.player_name}</span>
+            <span class="block truncate text-[11px] text-zinc-500">{detail.player_type === 'user' ? 'User' : 'System'}</span>
+          </span>
+        </div>
+        <Button variant="ghost" size="icon" onclick={() => (detail = null)} aria-label="Close details" title="Close">
+          <X class="h-3.5 w-3.5" />
+        </Button>
+      </div>
+
+      <ScrollPanel class="mt-4 max-h-[55vh]">
+        <div class="space-y-1.5 pr-1">
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-zinc-800/30 px-3 py-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Type</span>
+            <Badge tone={typeTone(detail.type)}>{typeLabel(detail.type)}</Badge>
+          </div>
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-zinc-800/30 px-3 py-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Coins</span>
+            <span
+              class="text-xs tabular-nums {detail.amount > 0 ? 'text-emerald-400' : detail.amount < 0 ? 'text-red-400' : 'text-zinc-500'}"
+              >{signedCoins(detail.amount)}</span
+            >
+          </div>
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-zinc-800/30 px-3 py-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Item</span>
+            <span class="min-w-0 truncate text-xs text-zinc-200">{detail.item_name ? titleCase(detail.item_name) : 'Coins'}</span>
+          </div>
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-zinc-800/30 px-3 py-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">When</span>
+            <span class="text-xs text-zinc-300">{fullWhen(detail.created_at)}</span>
+          </div>
+          <div class="rounded-lg bg-zinc-800/30 px-3 py-2">
+            <span class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500">Detail</span>
+            <p class="mt-1 text-xs leading-relaxed text-zinc-300">{typeHint(detail)}</p>
+          </div>
+          <div class="rounded-lg bg-zinc-800/30 px-3 py-2">
+            <span class="block text-[11px] font-semibold uppercase tracking-wide text-zinc-500">IDs</span>
+            <p class="mt-1 break-all font-mono text-[11px] leading-relaxed text-zinc-400">
+              {detail.player_user_id || detail.player_id}{#if detail.item_id}
+                · {detail.item_id}{/if}
+            </p>
+          </div>
+        </div>
+      </ScrollPanel>
+    {/if}
+  </Modal>
 </div>

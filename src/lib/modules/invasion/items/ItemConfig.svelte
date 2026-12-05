@@ -217,13 +217,14 @@
       .map(affinity => ({ id: affinity.id, name: titleCase(affinity.name) })),
   );
   const affinityName = (id: string) => affinities.find(affinity => affinity.id === id)?.name ?? '?';
-  // The transaction defaults a rarity seeds a new item with, always the same four slots so the
-  // inline columns line up from one rarity to the next; `value` is empty when it is left unset.
+  // The columns shown on every rarity row, always the same five slots so they line up from one rarity to
+  // the next; `value` is empty when it is left unset.
   const rarityDefaults = (row: InvasionRarity): { label: string; value: string; icon: Component }[] => [
     { label: 'Price', value: row.default_shop_price ? String(row.default_shop_price) : '', icon: Coins },
     { label: 'Stock', value: row.default_shop_stocks !== null ? String(row.default_shop_stocks) : '', icon: Boxes },
     { label: 'Restock', value: row.default_shop_reset ? SHOP_RESET_LABELS[row.default_shop_reset] : '', icon: RefreshCw },
     { label: 'Reward', value: row.default_reward_chance ? `${row.default_reward_chance}%` : '', icon: Gift },
+    { label: 'Purchase cap', value: row.purchase_cap === null ? '∞' : String(row.purchase_cap), icon: Gauge },
   ];
 
   let mode: 'new' | 'edit' | null = $state(null);
@@ -232,6 +233,8 @@
   let saving = $state(false);
   let removeTarget: { kind: Kind; id: string; name: string } | null = $state(null);
   let removing = $state(false);
+  let syncTarget: InvasionRarity | null = $state(null);
+  let syncing = $state(false);
 
   let emoji = $state<EmojiDraft>(emptyEmoji());
 
@@ -247,6 +250,13 @@
   let rShopStocks = $state('');
   let rShopReset = $state('');
   let rRewardChance = $state('0');
+  let rPurchaseCap = $state('');
+
+  /** The rarity being edited as it is stored, so syncing applies the saved stock, not an unsaved draft. */
+  const savedRarity = $derived(editKind === 'rarity' && editId ? (rarities.find(row => row.id === editId) ?? null) : null);
+  const savedStockText = $derived(
+    savedRarity ? (savedRarity.default_shop_stocks === null ? '' : String(savedRarity.default_shop_stocks)) : '',
+  );
 
   // What reaching each level above the first costs, one box per level. The server tops up anything missing.
   const UPGRADE_LEVELS = [2, 3, 4, 5] as const;
@@ -408,6 +418,7 @@
         default_shop_stocks: row.default_shop_stocks,
         default_shop_reset: row.default_shop_reset,
         default_reward_chance: row.default_reward_chance,
+        purchase_cap: row.purchase_cap,
         stamina_consumption: row.stamina_consumption,
       });
     } else if (editKind === 'affinity') {
@@ -492,6 +503,7 @@
     rShopStocks = '';
     rShopReset = '';
     rRewardChance = '0';
+    rPurchaseCap = '';
     rUpgradeCosts = emptyUpgradeCosts();
     rStamina = emptyStamina();
     emoji = emptyEmoji();
@@ -508,6 +520,7 @@
     rShopStocks = row.default_shop_stocks === null ? '' : String(row.default_shop_stocks);
     rShopReset = row.default_shop_reset ?? '';
     rRewardChance = String(row.default_reward_chance);
+    rPurchaseCap = row.purchase_cap === null ? '' : String(row.purchase_cap);
     rUpgradeCosts = UPGRADE_LEVELS.map((_, index) => String(row.upgrade_costs?.[index] ?? 0));
     rStamina = {
       user: String(row.stamina_consumption?.user ?? 0),
@@ -626,6 +639,7 @@
           default_shop_stocks: rShopStocks === '' ? null : Number(rShopStocks),
           default_shop_reset: (rShopReset || null) as InvasionShopResetType | null,
           default_reward_chance: Number(rRewardChance) || 0,
+          purchase_cap: rPurchaseCap === '' ? null : Number(rPurchaseCap),
           stamina_consumption: staminaInput(),
         };
         if (editId) await api.invasion.updateRarity(guildId, editId, input);
@@ -648,6 +662,22 @@
       toast('error', e.message);
     } finally {
       saving = false;
+    }
+  }
+
+  /** Copies the rarity's saved stock onto every purchasable item of it, so existing items follow the rarity. */
+  async function syncStock() {
+    if (!syncTarget || syncing) return;
+    syncing = true;
+    try {
+      const { updated } = await api.invasion.syncRarityStock(guildId, syncTarget.id);
+      syncTarget = null;
+      await refresh();
+      toast('success', 'Stock synced', `${updated} ${updated === 1 ? 'item' : 'items'} updated`);
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      syncing = false;
     }
   }
 
@@ -807,7 +837,7 @@
         >
           <span
             class="block h-0.5 rounded-full transition-colors {index === valueSlide
-              ? 'bg-orange-500'
+              ? 'bg-blue-500'
               : 'bg-zinc-700 group-hover:bg-zinc-600'}"
           ></span>
         </button>
@@ -875,6 +905,19 @@
           aria-label="Default shop stocks"
           oninput={restrictTo(onlyDigits, v => (rShopStocks = v))}
         />
+        {#if isAdmin && savedRarity}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="mt-2"
+            disabled={rShopStocks !== savedStockText}
+            title={rShopStocks !== savedStockText ? 'Save the rarity first' : 'Apply the saved stock to every item of this rarity'}
+            onclick={() => (syncTarget = savedRarity)}
+          >
+            <RefreshCw class="h-3.5 w-3.5" />
+            Sync to items
+          </Button>
+        {/if}
       </div>
       <div>
         <span class={label}>Restock</span>
@@ -890,6 +933,35 @@
           oninput={restrictTo(onlyDecimal, v => (rRewardChance = v))}
         />
       </div>
+    </div>
+  </div>
+
+  <div class="mt-4 border-t border-zinc-800/40 pt-4">
+    <div class="flex items-center gap-2">
+      <Gauge class="h-4 w-4 {toneText[tone()]}" />
+      <p class="{caps} text-zinc-300">Purchase limit</p>
+      {#if rPurchaseCap === '0'}<Badge tone="warning">No copies</Badge>{/if}
+    </div>
+    <p class="mt-1 text-xs text-zinc-500">
+      How many copies of this rarity one member may buy in each item period, counted from their purchase history and checked separately from
+      the shop stock.
+    </p>
+    <div class="mt-3 grid gap-4 sm:grid-cols-2">
+      <div>
+        <span class={label}>Copies per member</span>
+        <Input
+          bind:value={rPurchaseCap}
+          inputmode="numeric"
+          maxlength={3}
+          placeholder="Unlimited"
+          aria-label="Purchase limit"
+          oninput={restrictTo(onlyDigits, v => (rPurchaseCap = v))}
+        />
+        <p class="mt-1.5 text-[11px] text-zinc-500">Leave it empty for no limit.</p>
+      </div>
+      <p class="self-end pb-2 text-[11px] leading-relaxed text-zinc-500">
+        Checked against each member's purchase history, separately from the shop stock. The shop's Purchase Limits panel reads this number.
+      </p>
     </div>
   </div>
 
@@ -1061,7 +1133,7 @@
                       <span class="truncate text-sm font-medium text-zinc-200">{row.name}</span>
                       <Badge tone="neutral">Level {row.level}</Badge>
                     </div>
-                    <div class="grid w-full grid-cols-2 gap-x-4 gap-y-1 sm:ml-auto sm:w-auto sm:grid-cols-[4rem_3rem_5rem_4rem]">
+                    <div class="grid w-full grid-cols-2 gap-x-4 gap-y-1 sm:ml-auto sm:w-auto sm:grid-cols-[4rem_3rem_5rem_4rem_4rem]">
                       {#each stats as stat (stat.label)}
                         <span class="inline-flex items-center gap-1.5 whitespace-nowrap" title={stat.label}>
                           <stat.icon class="h-3.5 w-3.5 shrink-0 {stat.value ? 'text-zinc-400' : 'text-zinc-600'}" />
@@ -1366,6 +1438,21 @@
   onClose={() => (removeTarget = null)}
 >
   It disappears from the item editor. One that is still in use cannot be removed until it is no longer used.
+</ConfirmModal>
+
+<ConfirmModal
+  show={!!syncTarget}
+  title="Sync stock to items?"
+  confirmLabel="Sync stock"
+  busyLabel="Syncing…"
+  tone="primary"
+  busy={syncing}
+  onConfirm={syncStock}
+  onClose={() => (syncTarget = null)}
+>
+  Every purchasable item of <strong>{syncTarget?.name ?? 'this rarity'}</strong> gets a stock limit of
+  <strong>{syncTarget?.default_shop_stocks === null ? 'unlimited' : syncTarget?.default_shop_stocks}</strong> and its shelf is refilled to that.
+  Stock limits an item set on its own are overwritten.
 </ConfirmModal>
 
 <AttachmentModal

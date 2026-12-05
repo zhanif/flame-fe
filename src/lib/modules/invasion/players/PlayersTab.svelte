@@ -8,11 +8,11 @@
   import Input from '$lib/components/Input.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
   import RadarChart from '$lib/components/RadarChart.svelte';
-  import RowMenu, { type RowMenuItem } from '$lib/components/RowMenu.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import SegmentedControl from '$lib/components/SegmentedControl.svelte';
   import Select from '$lib/components/Select.svelte';
   import PlayersTableSkeleton from '$lib/modules/invasion/players/PlayersTableSkeleton.svelte';
+  import { itemLabel } from '$lib/modules/invasion/items/item-label';
   import { api } from '$lib/api/endpoints';
   import type {
     InvasionConfig,
@@ -23,6 +23,7 @@
     InvasionPlayerStatWeight,
     InvasionPlayerType,
     InvasionSystemKind,
+    InvasionSystemRank,
   } from '$lib/api/endpoints';
   import { pageTone } from '$lib/nav';
   import { label, td, th, toneText, type Tone } from '$lib/ui';
@@ -33,10 +34,12 @@
   import {
     Backpack,
     Bot,
+    ChevronDown,
     Coins,
     GitCompareArrows,
     Info,
     PackageMinus,
+    PackagePlus,
     Pencil,
     Plus,
     Search,
@@ -79,13 +82,18 @@
   const MAX_WEIGHT = 1000;
   const MAX_COMPARE = 5;
   const MAX_GRANT = 99;
-  const MAX_COIN_ADJUST = 1_000_000_000;
+  const MAX_COIN_ADJUST = 2_147_483_647;
   const MAX_REASON = 300;
 
   const COIN_DIRECTIONS = [
     { id: 'give', label: 'Give' },
     { id: 'take', label: 'Take' },
   ];
+
+  const PANEL_TABS = [
+    { id: 'inventory', label: 'Inventory', icon: Backpack },
+    { id: 'editor', label: 'Editor', icon: Pencil },
+  ] as const;
 
   const PLAYER_TYPE_OPTIONS = [
     { value: 'user', label: 'Users' },
@@ -147,6 +155,8 @@
   const tone = pageTone();
   const compareParam = urlParam('compare');
   const inventoryParam = urlParam('inventory');
+  // Which tab of an open player shows: the inventory or the editor of a system player.
+  const panelParam = urlParam('ppanel', 'inventory');
 
   let players = $state<InvasionPlayer[]>([]);
   // Kept when the page changes, so the selected and compared players survive pagination.
@@ -195,11 +205,33 @@
   let botName = $state('');
   let botLevel = $state('1');
   let botKind = $state<InvasionSystemKind>('raid');
+  let botRankId = $state('');
+  let systemRanks = $state<InvasionSystemRank[]>([]);
+  let ranksLoaded = false;
   let botWeights = $state<Record<StatKey, string>>(defaultWeights());
   let saving = $state(false);
 
+  const RANK_OPTIONS = $derived(
+    systemRanks.map(rank => ({ value: rank.id, label: `${rank.name} · up to ${rank.max_coin_rewards.toLocaleString('en-US')} coins` })),
+  );
+
+  async function ensureRanks() {
+    if (ranksLoaded) return;
+    try {
+      systemRanks = (await api.invasion.systemRanks(guildId)).ranks;
+      ranksLoaded = true;
+    } catch (e: any) {
+      toast('error', e.message);
+    }
+  }
+
   let inventory = $state<InvasionPlayerItem[] | null>(null);
+  let inventoryTotal = $state(0);
+  let inventoryPage = $state(1);
+  let inventoryLimit = $state(10);
   let inventoryLoading = $state(false);
+  // Whose inventory the state above belongs to, so a page change does not close an open grant form.
+  let inventoryOwner: string | null = null;
   // The counter drops any answer for an inventory the address has already left.
   let inventoryRequest = 0;
 
@@ -208,6 +240,7 @@
   let showGrant = $state(false);
   let grantItemId = $state('');
   let grantQuantity = $state('1');
+  let grantReason = $state('');
   let granting = $state(false);
 
   const grantValid = $derived(Boolean(grantItemId) && Number(grantQuantity) >= 1 && Number(grantQuantity) <= MAX_GRANT);
@@ -279,7 +312,10 @@
   async function loadInventory() {
     const id = inventoryParam.value;
     const request = ++inventoryRequest;
-    showGrant = false;
+    if (inventoryOwner !== id) {
+      inventoryOwner = id;
+      showGrant = false;
+    }
     inventory = null;
     if (!id) {
       inventoryLoading = false;
@@ -287,9 +323,15 @@
     }
     inventoryLoading = true;
     try {
-      const result = await api.invasion.playerItems(guildId, id);
+      const result = await api.invasion.playerItems(guildId, id, { page: inventoryPage, limit: inventoryLimit });
       if (request !== inventoryRequest) return;
+      const pages = Math.max(Math.ceil(result.total / inventoryLimit), 1);
+      if (inventoryPage > pages) {
+        inventoryPage = pages;
+        return;
+      }
       inventory = result.items;
+      inventoryTotal = result.total;
     } catch (e: any) {
       if (request !== inventoryRequest) return;
       toast('error', e.message);
@@ -300,7 +342,7 @@
   }
 
   $effect(() => {
-    void [guildId, inventoryParam.value];
+    void [guildId, inventoryParam.value, inventoryPage, inventoryLimit];
     untrack(() => void loadInventory());
   });
 
@@ -338,9 +380,9 @@
       .filter((player): player is InvasionPlayer => Boolean(player)),
   );
 
-  // What the panel describes: the player whose inventory is open, else the selected row, else the first
-  // compared one.
-  const subject = $derived(inventoryTarget ?? selected ?? comparedPlayers[0] ?? null);
+  // What the panel describes: the selected player, else the first compared one. Opening a row's accordion
+  // does not hijack the panel; inspection stays tied to Compare.
+  const subject = $derived(selected ?? comparedPlayers[0] ?? null);
 
   const effectiveLevel = $derived(subject ? levelOf(subject) : 0);
   const levelStat = $derived(subject ? levelStatOf(subject) : null);
@@ -428,15 +470,27 @@
     botName = '';
     botLevel = '1';
     botKind = 'raid';
+    botRankId = '';
     botWeights = defaultWeights();
     adding = true;
+    void ensureRanks();
   }
 
   function openEdit(player: InvasionPlayer) {
+    if (formTarget?.id === player.id) {
+      inventoryParam.value = player.id;
+      panelParam.value = 'editor';
+      return;
+    }
+    cache[player.id] = player;
     formTarget = player;
+    inventoryPage = 1;
+    inventoryParam.value = player.id;
+    panelParam.value = 'editor';
     botName = player.name;
     botLevel = String(player.level);
     botKind = player.system_kind ?? 'raid';
+    botRankId = player.system_rank_id ?? '';
     botWeights = {
       hp: String(weightOf(player, 'hp')),
       mana: String(weightOf(player, 'mana')),
@@ -447,16 +501,13 @@
       accuracy: String(weightOf(player, 'accuracy')),
     };
     adding = false;
+    void ensureRanks();
   }
 
   function closeForm() {
     adding = false;
     formTarget = null;
-  }
-
-  function toggleEdit(player: InvasionPlayer) {
-    if (formTarget?.id === player.id) closeForm();
-    else openEdit(player);
+    panelParam.value = 'inventory';
   }
 
   async function savePlayer() {
@@ -468,7 +519,13 @@
         const text = botWeights[field.key];
         stat_weight[field.key] = text === '' ? 100 : Number(text);
       }
-      const input = { name: botName.trim(), level: Number(botLevel), stat_weight, system_kind: botKind };
+      const input = {
+        name: botName.trim(),
+        level: Number(botLevel),
+        stat_weight,
+        system_kind: botKind,
+        system_rank_id: botRankId || null,
+      };
       const saved = editing
         ? await api.invasion.updateSystemPlayer(guildId, editing.id, input)
         : await api.invasion.addSystemPlayer(guildId, input);
@@ -489,17 +546,34 @@
 
   function openInventory(player: InvasionPlayer) {
     cache[player.id] = player;
+    inventoryPage = 1;
     inventoryParam.value = player.id;
+    panelParam.value = 'inventory';
   }
 
   function closeInventory() {
     inventoryParam.value = '';
+    formTarget = null;
+    panelParam.value = 'inventory';
+    showGrant = false;
+  }
+
+  function togglePlayer(player: InvasionPlayer) {
+    if (inventoryTarget?.id === player.id) closeInventory();
+    else openInventory(player);
+  }
+
+  function toggleGrant() {
+    if (panelParam.value !== 'inventory') panelParam.value = 'inventory';
+    if (showGrant) showGrant = false;
+    else void openGrant();
   }
 
   async function openGrant() {
     if (!inventoryTarget) return;
     grantItemId = '';
     grantQuantity = '1';
+    grantReason = '';
     showGrant = true;
     if (catalog) return;
     catalogLoading = true;
@@ -518,11 +592,18 @@
     granting = true;
     const item = catalog?.find(entry => entry.id === grantItemId);
     try {
-      const result = await api.invasion.grantPlayerItem(guildId, inventoryTarget.id, {
-        item_id: grantItemId,
-        quantity: Number(grantQuantity),
-      });
+      const result = await api.invasion.grantPlayerItem(
+        guildId,
+        inventoryTarget.id,
+        {
+          item_id: grantItemId,
+          quantity: Number(grantQuantity),
+          reason: grantReason.trim() || undefined,
+        },
+        { page: inventoryPage, limit: inventoryLimit },
+      );
       inventory = result.items;
+      inventoryTotal = result.total;
       showGrant = false;
       toast('success', `Added ${grantQuantity} × ${item?.name ?? 'item'} to ${inventoryTarget.name}`);
     } catch (e: any) {
@@ -552,25 +633,6 @@
     } finally {
       removing = false;
     }
-  }
-
-  function rowActions(player: InvasionPlayer): RowMenuItem[] {
-    const items: RowMenuItem[] = [];
-    if (isAdmin && player.type === 'system') {
-      items.push({
-        label: formTarget?.id === player.id ? 'Close editor' : 'Edit',
-        icon: Pencil,
-        onclick: () => toggleEdit(player),
-      });
-    }
-    items.push({
-      label: inventoryTarget?.id === player.id ? 'Close inventory' : 'Inventory',
-      icon: Backpack,
-      onclick: () => (inventoryTarget?.id === player.id ? closeInventory() : openInventory(player)),
-    });
-    items.push({ label: 'Coins', icon: Coins, onclick: () => openCoins(player) });
-    if (isAdmin) items.push({ label: 'Remove', icon: Trash2, danger: true, onclick: () => (removeTarget = player) });
-    return items;
   }
 
   function openCoins(player: InvasionPlayer) {
@@ -613,11 +675,20 @@
     const quantity = Number(revokeQuantity);
     revoking = true;
     try {
-      const result = await api.invasion.revokePlayerItem(guildId, player.id, item.item_id, {
-        quantity,
-        reason: revokeReason.trim(),
-      });
+      const result = await api.invasion.revokePlayerItem(
+        guildId,
+        player.id,
+        item.item_id,
+        {
+          quantity,
+          reason: revokeReason.trim(),
+        },
+        { page: inventoryPage, limit: inventoryLimit },
+      );
       inventory = result.items;
+      inventoryTotal = result.total;
+      const pages = Math.max(Math.ceil(result.total / inventoryLimit), 1);
+      if (inventoryPage > pages) inventoryPage = pages;
       revokeTarget = null;
       toast('success', `Took ${quantity} × ${titleCase(item.name)} from ${player.name}`);
     } catch (e: any) {
@@ -629,22 +700,39 @@
 </script>
 
 {#snippet playerForm()}
-  <div class="flex items-center gap-2">
-    <Bot class="h-4 w-4 shrink-0 text-zinc-400" />
-    <h3 class="font-display text-sm font-bold text-zinc-100">{formTarget ? 'Edit player' : 'Add player'}</h3>
-  </div>
-  <p class="mt-1.5 text-xs leading-relaxed text-zinc-500">
-    {#if formTarget}
-      Changes apply to this opponent only. Its stats come from the level and weights you set.
-    {:else}
-      An opponent the module controls. Users join with /invasion register.
-    {/if}
-  </p>
+  {#if !formTarget}
+    <div class="flex items-center gap-2">
+      <Bot class="h-4 w-4 shrink-0 text-zinc-400" />
+      <h3 class="font-display text-sm font-bold text-zinc-100">Add player</h3>
+    </div>
+    <p class="mt-1.5 text-xs leading-relaxed text-zinc-500">An opponent the module controls. Users join with /invasion register.</p>
+  {/if}
 
   <div class="mt-4 space-y-4">
-    <div>
-      <span class={label}>Name</span>
-      <Input bind:value={botName} maxlength={100} placeholder="Opponent name" aria-label="System player name" disabled={saving} />
+    <div class="grid gap-4 sm:grid-cols-[1fr_7rem_15rem]">
+      <div>
+        <span class={label}>Name</span>
+        <Input bind:value={botName} maxlength={100} placeholder="Opponent name" aria-label="System player name" disabled={saving} />
+      </div>
+      <div>
+        <span class={label}>Level</span>
+        <Input
+          bind:value={botLevel}
+          inputmode="numeric"
+          maxlength={4}
+          placeholder="1"
+          oninput={restrictTo(onlyDigits, value => (botLevel = value))}
+          aria-label="System player level"
+          disabled={saving}
+        />
+        {#if !botLevelValid}
+          <p class="mt-1.5 text-[11px] text-red-400">1 to {MAX_LEVEL}, whole numbers only.</p>
+        {/if}
+      </div>
+      <div>
+        <span class={label}>System rank</span>
+        <Select bind:value={botRankId} options={RANK_OPTIONS} placeholder="No rank" label="System rank" class="w-full" disabled={saving} />
+      </div>
     </div>
     <div>
       <span class={label}>Boss kind</span>
@@ -657,7 +745,7 @@
             aria-pressed={botKind === option.value}
             class="rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60 {botKind ===
             option.value
-              ? 'border-orange-500/50 bg-orange-500/10'
+              ? 'border-blue-500/50 bg-blue-500/10'
               : 'border-zinc-800/60 bg-zinc-800/20 hover:border-zinc-700 hover:bg-zinc-800/40'}"
           >
             <span class="flex items-center gap-1.5">
@@ -669,22 +757,6 @@
         {/each}
       </div>
     </div>
-    <div class="max-w-[10rem]">
-      <span class={label}>Level</span>
-      <Input
-        bind:value={botLevel}
-        inputmode="numeric"
-        maxlength={4}
-        placeholder="1"
-        oninput={restrictTo(onlyDigits, value => (botLevel = value))}
-        aria-label="System player level"
-        disabled={saving}
-      />
-      {#if !botLevelValid}
-        <p class="mt-1.5 text-[11px] text-red-400">1 to {MAX_LEVEL}, whole numbers only.</p>
-      {/if}
-    </div>
-
     <div class="border-t border-zinc-800/40 pt-3">
       <div class="flex items-baseline justify-between gap-2">
         <span class="text-xs font-semibold text-zinc-200">Stat weight</span>
@@ -770,10 +842,190 @@
     </div>
   </div>
 
+  <div class="mt-3">
+    <span class={label}>Reason <span class="font-normal normal-case tracking-normal text-zinc-500">(optional)</span></span>
+    <Input
+      bind:value={grantReason}
+      maxlength={MAX_REASON}
+      placeholder="Why the item is handed over"
+      aria-label="Reason"
+      disabled={granting}
+    />
+  </div>
+
   <div class="mt-5 flex justify-end gap-2">
     <Button variant="ghost" onclick={() => (showGrant = false)} disabled={granting}>Cancel</Button>
     <Button variant="primary" onclick={saveGrant} disabled={granting || !grantValid}>{granting ? 'Adding…' : 'Mod Grant'}</Button>
   </div>
+{/snippet}
+
+{#snippet playerPanel(player: InvasionPlayer)}
+  {@const editorActive = panelParam.value === 'editor' && isAdmin && player.type === 'system'}
+  <div class="flex items-center justify-between gap-3 border-zinc-800/60">
+    <div class="flex items-center gap-1" role="tablist" aria-label="Player section">
+      {#each PANEL_TABS as tab (tab.id)}
+        {#if tab.id !== 'editor' || (isAdmin && player.type === 'system')}
+          {@const active = tab.id === 'editor' ? editorActive : !editorActive}
+          {@const Icon = tab.icon}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onclick={() => (tab.id === 'editor' ? openEdit(player) : (panelParam.value = 'inventory'))}
+            class="relative -mb-px inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/50 {active
+              ? 'text-zinc-100'
+              : 'text-zinc-500 hover:text-zinc-300'}"
+          >
+            <Icon class="h-3.5 w-3.5" />
+            {tab.label}
+            <span
+              class="absolute inset-x-1 -bottom-px h-0.5 rounded-full transition-colors {active ? 'bg-blue-500' : 'bg-transparent'}"
+              aria-hidden="true"
+            ></span>
+          </button>
+        {/if}
+      {/each}
+    </div>
+    <div class="flex shrink-0 items-center gap-1">
+      {#if isAdmin}
+        <Button
+          variant="secondary"
+          size="icon"
+          onclick={toggleGrant}
+          aria-label="Grant an item to {player.name}"
+          title="Mod Grant"
+          aria-pressed={showGrant}
+        >
+          <PackagePlus class="h-3.5 w-3.5" />
+        </Button>
+      {/if}
+      <Button variant="secondary" size="icon" onclick={() => openCoins(player)} aria-label="Coins of {player.name}" title="Coins">
+        <Coins class="h-3.5 w-3.5" />
+      </Button>
+      {#if isAdmin}
+        <Button
+          variant="danger"
+          size="icon"
+          onclick={() => (removeTarget = player)}
+          aria-label="Remove {player.name}"
+          title="Remove player"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+        </Button>
+      {/if}
+    </div>
+  </div>
+
+  {#if editorActive}
+    <div class="mt-4">
+      {@render playerForm()}
+    </div>
+  {:else}
+    <p class="mt-4 text-[11px] text-zinc-500">
+      {inventoryTotal}
+      {inventoryTotal === 1 ? 'item' : 'items'}
+    </p>
+
+    {#if showGrant}
+      <div class="mt-4 rounded-xl bg-zinc-800/20 p-4 ring-1 ring-zinc-800/60" transition:slide={{ duration: 220, easing: cubicOut }}>
+        {@render grantForm()}
+      </div>
+    {/if}
+
+    <div class="mt-4">
+      {#if inventoryLoading}
+        <div class="overflow-x-auto rounded-xl ring-1 ring-zinc-800/60">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
+                <th class={th}>Item</th>
+                <th class="{th} w-28">Type</th>
+                <th class="{th} w-16">Level</th>
+                <th class="{th} w-36 text-right">Count</th>
+                <th class="{th} w-36 text-right">Uses left</th>
+                <th class="{th} w-10"></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
+              {#each Array(3) as _, row (row)}
+                <tr>
+                  <td class={td}><div class="h-3 w-2/3 rounded bg-zinc-800/40 animate-pulse"></div></td>
+                  <td class={td}><div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
+                  <td class={td}><div class="h-3 w-6 rounded bg-zinc-800/40 animate-pulse"></div></td>
+                  <td class={td}>
+                    <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
+                  </td>
+                  <td class={td}>
+                    <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
+                  </td>
+                  <td class={td}></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <div class="rounded-xl ring-1 ring-zinc-800/60">
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
+                  <th class={th}>Item</th>
+                  <th class="{th} w-28">Type</th>
+                  <th class="{th} w-16">Level</th>
+                  <th class="{th} w-36 text-right">Count</th>
+                  <th class="{th} w-36 text-right">Uses left</th>
+                  <th class="{th} w-10"></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-zinc-800/30">
+                {#each inventory ?? [] as item (item.id)}
+                  <tr class="transition-colors hover:bg-zinc-800/30">
+                    <td class={td}>
+                      <span class="block truncate text-xs font-semibold text-zinc-100">{itemLabel(item.name, item.level)}</span>
+                    </td>
+                    <td class={td}><Badge tone="neutral">{titleCase(item.type)}</Badge></td>
+                    <td class="{td} text-zinc-300">{item.level}</td>
+                    <td class="{td} text-right tabular-nums text-zinc-300">{item.counted ? `×${item.count}` : '—'}</td>
+                    <td class="{td} text-right tabular-nums text-zinc-400">{item.depreciating ? item.remaining_uses : '—'}</td>
+                    <td class="{td} text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onclick={() => openRevoke(player, item)}
+                        aria-label="Revoke {titleCase(item.name)} from {player.name}"
+                        title="Mod Revoke"
+                      >
+                        <PackageMinus class="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
+                  </tr>
+                {:else}
+                  <tr>
+                    <td colspan="6" class="px-5 py-8 text-center text-xs text-zinc-500">
+                      {player.name} holds nothing right now. Items are won in a round.
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          {#if inventoryTotal > 0}
+            <Pagination
+              page={inventoryPage}
+              limit={inventoryLimit}
+              total={inventoryTotal}
+              onPage={value => (inventoryPage = value)}
+              onLimit={value => {
+                inventoryLimit = value;
+                inventoryPage = 1;
+              }}
+            />
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 <div class="space-y-5">
@@ -822,24 +1074,19 @@
                     {@const playerCompareTone = compareTone(player.id)}
                     {@const full = comparedIds.length >= MAX_COMPARE}
                     <tr
-                      class="transition-colors {selectedId === player.id || inventoryTarget?.id === player.id
-                        ? 'bg-zinc-800/40'
-                        : 'hover:bg-zinc-800/30'}"
+                      class="cursor-pointer border-l-2 transition-colors {inventoryTarget?.id === player.id
+                        ? 'border-blue-500/70 bg-blue-500/5'
+                        : 'border-transparent hover:bg-zinc-800/30'}"
+                      onclick={() => togglePlayer(player)}
                     >
                       <td class={td}>
-                        <button
-                          type="button"
-                          class="flex w-full items-center gap-2.5 text-left"
-                          onclick={() => (selectedId = player.id)}
-                          aria-label="Show the stats of {player.name}"
-                          title="Show the stats"
-                        >
+                        <span class="flex w-full items-center gap-2.5 text-left">
                           <Avatar src={player.avatar_url} name={player.name} id={player.user_id} size="sm" />
                           <span class="min-w-0 leading-4">
                             <span class="block truncate text-xs font-semibold text-zinc-100">{player.name}</span>
                             <span class="block truncate font-mono text-[11px] text-zinc-500">{player.user_id}</span>
                           </span>
-                        </button>
+                        </span>
                       </td>
                       <td class={td}>
                         {#if player.type === 'user'}
@@ -852,12 +1099,15 @@
                       <td class="{td} text-right tabular-nums text-zinc-300">{player.coins.toLocaleString('en-US')}</td>
                       <td class="{td} text-zinc-400">{when(player.created_at)}</td>
                       <td class="{td} text-right">
-                        <div class="flex justify-end gap-2">
+                        <div class="flex justify-end gap-1">
                           <Button
                             variant="ghost"
                             size="icon"
                             disabled={!playerCompareTone && full}
-                            onclick={() => toggleCompare(player)}
+                            onclick={event => {
+                              event.stopPropagation();
+                              toggleCompare(player);
+                            }}
                             aria-label="Compare {player.name}"
                             title={playerCompareTone
                               ? 'Remove from comparison'
@@ -867,22 +1117,26 @@
                           >
                             <GitCompareArrows class="h-3.5 w-3.5 {playerCompareTone ? toneText[playerCompareTone] : ''}" />
                           </Button>
-                          <RowMenu label="Actions for {player.name}" items={rowActions(player)} />
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onclick={event => {
+                              event.stopPropagation();
+                              togglePlayer(player);
+                            }}
+                            aria-label={inventoryTarget?.id === player.id ? `Close ${player.name}` : `Open ${player.name}`}
+                            aria-expanded={inventoryTarget?.id === player.id}
+                            title={inventoryTarget?.id === player.id ? 'Hide the player' : 'Show the player'}
+                          >
+                            <ChevronDown
+                              class="h-4 w-4 transition-transform duration-200 {inventoryTarget?.id === player.id
+                                ? 'rotate-180 text-blue-400'
+                                : ''}"
+                            />
+                          </Button>
                         </div>
                       </td>
                     </tr>
-                    {#if isAdmin && player.type === 'system' && formTarget?.id === player.id}
-                      <tr>
-                        <td colspan="6" class="p-0">
-                          <div
-                            class="border-t border-zinc-800/40 bg-zinc-800/10 p-5"
-                            transition:slide={{ duration: 220, easing: cubicOut }}
-                          >
-                            {@render playerForm()}
-                          </div>
-                        </td>
-                      </tr>
-                    {/if}
                     {#if inventoryTarget?.id === player.id}
                       <tr>
                         <td colspan="6" class="p-0">
@@ -890,115 +1144,7 @@
                             class="border-t border-zinc-800/40 bg-zinc-800/10 p-5"
                             transition:slide={{ duration: 220, easing: cubicOut }}
                           >
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                              <div class="min-w-0">
-                                <p class="text-sm font-semibold text-zinc-100">Inventory</p>
-                                <p class="text-[11px] text-zinc-500">
-                                  {inventory?.length ?? 0}
-                                  {inventory?.length === 1 ? 'item' : 'items'}
-                                </p>
-                              </div>
-                              <div class="flex items-center gap-2">
-                                <Button variant="secondary" size="sm" onclick={() => (showGrant ? (showGrant = false) : openGrant())}>
-                                  <Plus class="h-3.5 w-3.5" />Mod Grant
-                                </Button>
-                                <Button variant="ghost" size="icon" onclick={closeInventory} aria-label="Close inventory" title="Close">
-                                  <X class="h-3.5 w-3.5" />
-                                </Button>
-                              </div>
-                            </div>
-
-                            {#if showGrant}
-                              <div
-                                class="mt-4 rounded-xl bg-zinc-800/20 p-4 ring-1 ring-zinc-800/60"
-                                transition:slide={{ duration: 220, easing: cubicOut }}
-                              >
-                                {@render grantForm()}
-                              </div>
-                            {/if}
-
-                            <div class="mt-4">
-                              {#if inventoryLoading}
-                                <div class="overflow-x-auto rounded-xl ring-1 ring-zinc-800/60">
-                                  <table class="w-full text-sm">
-                                    <thead>
-                                      <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
-                                        <th class={th}>Item</th>
-                                        <th class="{th} w-28">Type</th>
-                                        <th class="{th} w-16">Level</th>
-                                        <th class="{th} w-36 text-right">Count</th>
-                                        <th class="{th} w-36 text-right">Uses left</th>
-                                        <th class="{th} w-10"></th>
-                                      </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
-                                      {#each Array(3) as _, row (row)}
-                                        <tr>
-                                          <td class={td}><div class="h-3 w-2/3 rounded bg-zinc-800/40 animate-pulse"></div></td>
-                                          <td class={td}><div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
-                                          <td class={td}><div class="h-3 w-6 rounded bg-zinc-800/40 animate-pulse"></div></td>
-                                          <td class={td}>
-                                            <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
-                                          </td>
-                                          <td class={td}>
-                                            <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
-                                          </td>
-                                          <td class={td}></td>
-                                        </tr>
-                                      {/each}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              {:else}
-                                <div class="overflow-x-auto rounded-xl ring-1 ring-zinc-800/60">
-                                  <table class="w-full text-sm">
-                                    <thead>
-                                      <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
-                                        <th class={th}>Item</th>
-                                        <th class="{th} w-28">Type</th>
-                                        <th class="{th} w-16">Level</th>
-                                        <th class="{th} w-36 text-right">Count</th>
-                                        <th class="{th} w-36 text-right">Uses left</th>
-                                        <th class="{th} w-10"></th>
-                                      </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-zinc-800/30">
-                                      {#each inventory ?? [] as item (item.id)}
-                                        <tr class="transition-colors hover:bg-zinc-800/30">
-                                          <td class={td}>
-                                            <span class="block truncate text-xs font-semibold text-zinc-100">{titleCase(item.name)}</span>
-                                          </td>
-                                          <td class={td}><Badge tone="neutral">{titleCase(item.type)}</Badge></td>
-                                          <td class="{td} text-zinc-300">{item.level}</td>
-                                          <td class="{td} text-right tabular-nums text-zinc-300">{item.counted ? `×${item.count}` : '—'}</td
-                                          >
-                                          <td class="{td} text-right tabular-nums text-zinc-400"
-                                            >{item.depreciating ? item.remaining_uses : '—'}</td
-                                          >
-                                          <td class="{td} text-right">
-                                            <Button
-                                              variant="ghost"
-                                              size="icon"
-                                              onclick={() => openRevoke(player, item)}
-                                              aria-label="Revoke {titleCase(item.name)} from {player.name}"
-                                              title="Mod Revoke"
-                                            >
-                                              <PackageMinus class="h-3.5 w-3.5" />
-                                            </Button>
-                                          </td>
-                                        </tr>
-                                      {:else}
-                                        <tr>
-                                          <td colspan="6" class="px-5 py-8 text-center text-xs text-zinc-500">
-                                            {player.name} holds nothing right now. Items are won in a round.
-                                          </td>
-                                        </tr>
-                                      {/each}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              {/if}
-                            </div>
+                            {@render playerPanel(player)}
                           </div>
                         </td>
                       </tr>
@@ -1030,20 +1176,18 @@
       {#if subject}
         <div class="flex items-start justify-between gap-2">
           <SectionTitle icon={Swords} title="Player stats" />
-          {#if !inventoryTarget}
-            <Button
-              variant="ghost"
-              size="icon"
-              onclick={() => {
-                selectedId = null;
-                compareParam.value = '';
-              }}
-              aria-label="Close player stats"
-              title="Close"
-            >
-              <X class="h-3.5 w-3.5" />
-            </Button>
-          {/if}
+          <Button
+            variant="ghost"
+            size="icon"
+            onclick={() => {
+              selectedId = null;
+              compareParam.value = '';
+            }}
+            aria-label="Close player stats"
+            title="Close"
+          >
+            <X class="h-3.5 w-3.5" />
+          </Button>
         </div>
 
         <div class="mt-3 flex items-center gap-2.5">
@@ -1201,7 +1345,7 @@
         <Input
           bind:value={coinAmount}
           inputmode="numeric"
-          maxlength={10}
+          maxlength={MAX_COIN_ADJUST.toString().length}
           placeholder="0"
           aria-label="Coin amount"
           oninput={restrictTo(onlyDigits, value => (coinAmount = value))}

@@ -17,6 +17,7 @@
           <th class="{th} w-32">Type</th>
           <th class="{th} w-28 text-right">Coins</th>
           <th class="{th} w-44">When</th>
+          <th class="{th} w-12"></th>
         </tr>
       </thead>
       <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
@@ -35,6 +36,7 @@
             <td class={td}><div class="h-5 w-20 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="ml-auto h-3 w-12 rounded bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="h-3 w-32 rounded bg-zinc-800/40 animate-pulse"></div></td>
+            <td class={td}><div class="ml-auto h-7 w-7 rounded-lg bg-zinc-800/40 animate-pulse"></div></td>
           </tr>
         {/each}
       </tbody>

@@ -65,16 +65,26 @@
   let saving = $state(false);
 
   let levellingMode = $state<InvasionPlayerLevellingMode>(untrack(() => config.player_levelling_mode));
-  let ranks = $state<{ role_id: string; level: string }[]>(
-    untrack(() => config.player_level_roles.map(rank => ({ role_id: rank.role_id, level: String(rank.level) }))),
+  let ranks = $state<{ role_id: string; level: string; max_coin_rewards: string }[]>(
+    untrack(() =>
+      config.player_level_roles.map(rank => ({
+        role_id: rank.role_id,
+        level: String(rank.level),
+        max_coin_rewards: rank.max_coin_rewards === undefined ? '' : String(rank.max_coin_rewards),
+      })),
+    ),
   );
   let levelStats = $state<LevelStatDraft[]>(untrack(() => config.player_level_stats.map(statDraft)));
 
-  const rankSignature = (list: { role_id: string; level: string | number }[]) =>
+  const rankSignature = (list: { role_id: string; level: string | number; max_coin_rewards?: string | number }[]) =>
     JSON.stringify(
       list
         .filter(rank => rank.role_id)
-        .map(rank => ({ role_id: rank.role_id, level: Number(rank.level) || 0 }))
+        .map(rank => ({
+          role_id: rank.role_id,
+          level: Number(rank.level) || 0,
+          max_coin_rewards: rank.max_coin_rewards === '' || rank.max_coin_rewards === undefined ? null : Number(rank.max_coin_rewards),
+        }))
         .sort((a, b) => a.level - b.level || a.role_id.localeCompare(b.role_id)),
     );
 
@@ -120,7 +130,7 @@
   });
 
   function addRank() {
-    ranks = [...ranks, { role_id: '', level: '' }];
+    ranks = [...ranks, { role_id: '', level: '', max_coin_rewards: '' }];
   }
 
   function removeRank(index: number) {
@@ -144,7 +154,11 @@
     try {
       const levelRoles: InvasionPlayerLevelRole[] = ranks
         .filter(rank => rank.role_id)
-        .map(rank => ({ role_id: rank.role_id, level: Number(rank.level) || 1 }));
+        .map(rank => ({
+          role_id: rank.role_id,
+          level: Number(rank.level) || 1,
+          ...(rank.max_coin_rewards.trim() === '' ? {} : { max_coin_rewards: Number(rank.max_coin_rewards) || 0 }),
+        }));
       const stats: InvasionPlayerLevelStat[] = levelStats
         .filter(stat => Number(stat.level) > 0)
         .map(stat => ({
@@ -203,7 +217,8 @@
         <p class="text-sm font-semibold text-zinc-100">Rank roles</p>
         <p class="mt-1 text-xs leading-relaxed text-zinc-500">
           Each role and the level it grants. A member can hold several ranks at once and counts as the highest one they hold, so two roles
-          may share a level. Holding none of them counts as level 1.
+          may share a level. Holding none of them counts as level 1. The cap is the most coins one round may pay a member holding the role;
+          leave it empty for no cap.
         </p>
         <div class="space-y-2 mt-2">
           {#each ranks as rank, i (i)}
@@ -229,6 +244,17 @@
                   placeholder="Lv."
                   oninput={restrictTo(onlyDigits, value => (rank.level = value))}
                   aria-label="Rank level"
+                  disabled={!isAdmin}
+                />
+              </div>
+              <div class="w-40 shrink-0">
+                <Input
+                  bind:value={rank.max_coin_rewards}
+                  inputmode="numeric"
+                  maxlength={10}
+                  placeholder="Coin cap"
+                  oninput={restrictTo(onlyDigits, value => (rank.max_coin_rewards = value))}
+                  aria-label="Reward cap"
                   disabled={!isAdmin}
                 />
               </div>

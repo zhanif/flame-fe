@@ -6,6 +6,7 @@
   import GeneralPanel from '$lib/modules/invasion/settings/GeneralPanel.svelte';
   import OwnershipPanel from '$lib/modules/invasion/settings/OwnershipPanel.svelte';
   import PlayersPanel from '$lib/modules/invasion/settings/PlayersPanel.svelte';
+  import RanksPanel from '$lib/modules/invasion/settings/RanksPanel.svelte';
   import CombatPanel from '$lib/modules/invasion/settings/CombatPanel.svelte';
   import {
     SETTINGS_NAV,
@@ -89,6 +90,8 @@
       <GeneralPanel {guildId} {config} {isAdmin} {onSaved} />
     {:else if active === 'players'}
       <PlayersPanel {guildId} {config} {isAdmin} {onSaved} />
+    {:else if active === 'ranks'}
+      <RanksPanel {guildId} {isAdmin} />
     {:else if active === 'combat'}
       <CombatPanel {guildId} {config} {isAdmin} {onSaved} />
     {:else if active === 'ownership'}

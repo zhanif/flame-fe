@@ -289,7 +289,7 @@
               class="h-5 rounded px-1.5 text-[10px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-orange-500/50 disabled:cursor-not-allowed {modeOf(
                 stat,
               ) === option.value
-                ? 'bg-zinc-700 text-zinc-100'
+                ? 'bg-blue-500/25 text-blue-100'
                 : 'text-zinc-500 hover:text-zinc-300'}"
             >
               {option.label}

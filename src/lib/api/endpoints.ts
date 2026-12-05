@@ -680,7 +680,20 @@ export type InvasionPlayerLevellingMode = 'schema' | 'built_in';
 export interface InvasionPlayerLevelRole {
   role_id: string;
   level: number;
+  /** The most coins one round may pay a member holding this role. Absent means no cap of its own. */
+  max_coin_rewards?: number;
 }
+
+/** A rank of the guild's own ladder for system players (bosses). Not a rarity: a rank caps what a round
+ *  against that boss may pay a member, and a mission pays it outright. */
+export interface InvasionSystemRank {
+  id: string;
+  name: string;
+  level: number;
+  max_coin_rewards: number;
+}
+
+export type InvasionSystemRankInput = Omit<InvasionSystemRank, 'id'>;
 
 export interface InvasionPlayerLevelStat {
   level: number;
@@ -717,6 +730,7 @@ export interface InvasionPlayer {
   avatar_url: string | null;
   type: InvasionPlayerType;
   system_kind: InvasionSystemKind | null;
+  system_rank_id: string | null;
   coins: number;
   level: number;
   guild_level: number | null;
@@ -725,7 +739,7 @@ export interface InvasionPlayer {
   created_at: string;
 }
 
-export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant' | 'claim';
+export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant' | 'upgrade' | 'claim';
 
 export type InvasionRoundType =
   | 'raid'
@@ -761,8 +775,38 @@ export interface InvasionRound {
 export type InvasionRoundPlayerStatus = 'alive' | 'dead';
 export type InvasionRoundPlayerOutcome = 'win' | 'draw' | 'lose';
 
+/** How a finished round paid one fighter: the coins, plus the breakdown that built them. Every key is
+ *  optional, because a round that pays nothing keeps an empty object. */
+export interface InvasionRewardMetadata {
+  reward_type?: 'main' | 'mission' | 'training' | 'challenge';
+  base_calc?: number;
+  gear_breakdown?: { gear1: number; gear2: number; gear3: number };
+  mvp_bonus?: number;
+  performance_points?: number;
+  performance_actions?: number;
+  performance_participation?: number;
+  performance_span?: number;
+  mvp_split?: number;
+  cap_scope?: 'rank' | 'max';
+  failure_penalty?: number;
+  last_hit_bonus?: number;
+  capped?: boolean;
+  cap_amount?: number;
+  rank_name?: string;
+  rank_role_id?: string | null;
+  system_rank_name?: string | null;
+  original_total?: number;
+  tardiness_days?: number;
+  penalty_percent?: number;
+  tardiness_cut?: number;
+  mission_rank?: string;
+  drop_item_id?: string | null;
+  drop_item_name?: string | null;
+}
+
 /** One fighter in a round's roster. A member's name and avatar are read from Discord; a system player keeps
- *  its stored name. `effects` is how many effects are on it right now. */
+ *  its stored name. `effects` is how many effects are on it right now. `reward_coins` and `reward_metadata`
+ *  are what the round's settlement paid, and stay empty until the round finishes. */
 export interface InvasionRoundRosterPlayer {
   id: string;
   player_id: string;
@@ -787,6 +831,10 @@ export interface InvasionRoundRosterPlayer {
   damage_dealt: number;
   effects: number;
   joined_at: string;
+  reward_coins: number;
+  reward_metadata: InvasionRewardMetadata;
+  performance_points: number;
+  performance_actions: number;
 }
 
 /** A round and its fighters, for the roster accordion. */
@@ -794,6 +842,26 @@ export interface InvasionRoundRoster {
   round: InvasionRound;
   players: InvasionRoundRosterPlayer[];
   total: number;
+}
+
+/** One turn of a round's battle log, as the Actions tab reads it. `action` is the rendered battle text with
+ *  mentions already turned into names. */
+export interface InvasionRoundAction {
+  id: string;
+  order: number;
+  player_id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  type: InvasionPlayerType;
+  item_id: string | null;
+  item_name: string | null;
+  action: string;
+  damage: number;
+  is_success: boolean;
+  skipped: boolean;
+  rejected: boolean;
+  created_at: string;
 }
 
 /** A row of the invasion transaction table: one coin movement, or one item grant. `item_name` is the
@@ -809,6 +877,8 @@ export interface InvasionTransaction {
   item_name: string | null;
   amount: number;
   type: InvasionTransactionType;
+  /** The reason a moderator typed for a movement made by hand; null for the module's own movements. */
+  reason: string | null;
   created_at: string;
 }
 
@@ -966,6 +1036,8 @@ export interface InvasionRarity {
   default_shop_stocks: number | null;
   default_shop_reset: InvasionShopResetType | null;
   default_reward_chance: number;
+  /** How many of this tier one member may buy per item period; null means uncapped. */
+  purchase_cap: number | null;
   /** What using an item of this rarity costs in stamina, per kind of user. */
   stamina_consumption: InvasionStaminaCost;
   created_at: string;
@@ -1110,6 +1182,7 @@ export interface InvasionRarityInput {
   default_shop_stocks?: number | null;
   default_shop_reset?: InvasionShopResetType | null;
   default_reward_chance?: number;
+  purchase_cap?: number | null;
   stamina_consumption?: InvasionStaminaCostPatch;
 }
 
@@ -1373,20 +1446,51 @@ export const api = {
       ),
     addSystemPlayer: (
       guildId: string,
-      input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight; system_kind?: InvasionSystemKind },
+      input: {
+        name: string;
+        level: number;
+        stat_weight: InvasionPlayerStatWeight;
+        system_kind?: InvasionSystemKind;
+        system_rank_id?: string | null;
+      },
     ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
     updateSystemPlayer: (
       guildId: string,
       id: string,
-      input: { name: string; level: number; stat_weight: InvasionPlayerStatWeight; system_kind?: InvasionSystemKind },
+      input: {
+        name: string;
+        level: number;
+        stat_weight: InvasionPlayerStatWeight;
+        system_kind?: InvasionSystemKind;
+        system_rank_id?: string | null;
+      },
     ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}`, 'PUT', input),
+    systemRanks: (guildId: string) => apiCall<{ ranks: InvasionSystemRank[] }>(`/guilds/${guildId}/m/invasion/players/meta/system-ranks`),
+    createSystemRank: (guildId: string, input: InvasionSystemRankInput) =>
+      apiCall<InvasionSystemRank>(`/guilds/${guildId}/m/invasion/players/meta/system-ranks`, 'POST', input),
+    updateSystemRank: (guildId: string, id: string, input: InvasionSystemRankInput) =>
+      apiCall<InvasionSystemRank>(`/guilds/${guildId}/m/invasion/players/meta/system-ranks/${id}`, 'PUT', input),
+    removeSystemRank: (guildId: string, id: string) =>
+      apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/meta/system-ranks/${id}`, 'DELETE'),
     removePlayer: (guildId: string, id: string) => apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/${id}`, 'DELETE'),
-    playerItems: (guildId: string, id: string) =>
-      apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`),
+    playerItems: (guildId: string, id: string, query: { page: number; limit: number }) =>
+      apiCall<{ items: InvasionPlayerItem[]; total: number }>(
+        `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}`,
+      ),
     adjustPlayerCoins: (guildId: string, id: string, input: { amount: number; reason: string }) =>
       apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}/coins`, 'POST', input),
-    revokePlayerItem: (guildId: string, id: string, itemId: string, input: { quantity: number; reason: string }) =>
-      apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items/${itemId}`, 'DELETE', input),
+    revokePlayerItem: (
+      guildId: string,
+      id: string,
+      itemId: string,
+      input: { quantity: number; reason: string },
+      query: { page: number; limit: number },
+    ) =>
+      apiCall<{ items: InvasionPlayerItem[]; total: number }>(
+        `/guilds/${guildId}/m/invasion/players/${id}/items/${itemId}?page=${query.page}&limit=${query.limit}`,
+        'DELETE',
+        input,
+      ),
     transactions: (guildId: string, query: { page: number; limit: number; search?: string; type?: InvasionTransactionType }) =>
       apiCall<{ transactions: InvasionTransaction[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/transactions?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
@@ -1403,10 +1507,23 @@ export const api = {
       const text = params.toString();
       return apiCall<InvasionRoundRoster>(`/guilds/${guildId}/m/invasion/rounds/${id}/players${text ? `?${text}` : ''}`);
     },
+    roundActions: (guildId: string, id: string, query: { page: number; limit: number }) =>
+      apiCall<{ actions: InvasionRoundAction[]; pagination: Pagination }>(
+        `/guilds/${guildId}/m/invasion/rounds/${id}/actions?page=${query.page}&limit=${query.limit}`,
+      ),
     resurrectRoundPlayer: (guildId: string, id: string, playerId: string) =>
       apiCall<{ revived: boolean }>(`/guilds/${guildId}/m/invasion/rounds/${id}/players/${playerId}/resurrect`, 'POST'),
-    grantPlayerItem: (guildId: string, id: string, input: { item_id: string; quantity: number }) =>
-      apiCall<{ items: InvasionPlayerItem[] }>(`/guilds/${guildId}/m/invasion/players/${id}/items`, 'POST', input),
+    grantPlayerItem: (
+      guildId: string,
+      id: string,
+      input: { item_id: string; quantity: number; reason?: string },
+      query: { page: number; limit: number },
+    ) =>
+      apiCall<{ items: InvasionPlayerItem[]; total: number }>(
+        `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}`,
+        'POST',
+        input,
+      ),
     saveConfig: (guildId: string, patch: Record<string, unknown>) =>
       apiCall<InvasionConfig>(`/guilds/${guildId}/m/invasion/config`, 'PUT', patch),
     itemMeta: (guildId: string) => apiCall<InvasionItemMeta>(`/guilds/${guildId}/m/invasion/items/meta`),
@@ -1421,6 +1538,9 @@ export const api = {
       apiCall<InvasionRarity>(`/guilds/${guildId}/m/invasion/items/meta/rarities/${id}`, 'PUT', input),
     removeRarity: (guildId: string, id: string) =>
       apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/items/meta/rarities/${id}`, 'DELETE'),
+    /** Applies the rarity's stored stock to every purchasable item of its tier. */
+    syncRarityStock: (guildId: string, id: string) =>
+      apiCall<{ updated: number }>(`/guilds/${guildId}/m/invasion/items/meta/rarities/${id}/sync`, 'POST'),
     createAffinity: (guildId: string, input: InvasionAffinityInput) =>
       apiCall<InvasionAffinity>(`/guilds/${guildId}/m/invasion/items/meta/affinities`, 'POST', input),
     updateAffinity: (guildId: string, id: string, input: InvasionAffinityInput) =>
