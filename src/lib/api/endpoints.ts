@@ -691,6 +691,11 @@ export interface InvasionSystemRank {
   name: string;
   level: number;
   max_coin_rewards: number;
+  emoji: InvasionEmoji;
+  mission_daily_limit: number;
+  mission_required_wins: number;
+  is_mission: boolean;
+  is_dropping_loot: boolean;
 }
 
 export type InvasionSystemRankInput = Omit<InvasionSystemRank, 'id'>;
@@ -777,8 +782,8 @@ export type InvasionRoundPlayerOutcome = 'win' | 'draw' | 'lose';
 
 /** How a finished round paid one fighter: the coins, plus the breakdown that built them. Every key is
  *  optional, because a round that pays nothing keeps an empty object. */
-export interface InvasionRewardMetadata {
-  reward_type?: 'main' | 'mission' | 'training' | 'challenge';
+export type InvasionRewardMetadata = {
+  reward_type?: 'main' | 'mission' | 'training' | 'challenge' | 'versus' | 'tournament';
   base_calc?: number;
   gear_breakdown?: { gear1: number; gear2: number; gear3: number };
   mvp_bonus?: number;
@@ -800,9 +805,11 @@ export interface InvasionRewardMetadata {
   penalty_percent?: number;
   tardiness_cut?: number;
   mission_rank?: string;
+  tournament_stage?: InvasionTournamentStage;
+  tournament_result?: 'win' | 'lose';
   drop_item_id?: string | null;
   drop_item_name?: string | null;
-}
+};
 
 /** One fighter in a round's roster. A member's name and avatar are read from Discord; a system player keeps
  *  its stored name. `effects` is how many effects are on it right now. `reward_coins` and `reward_metadata`
@@ -918,6 +925,43 @@ export interface InvasionFatigueTier {
   penalties: InvasionFatiguePenalty[];
 }
 
+/** The stages of a tournament, in the order they are played. */
+export type InvasionTournamentStage = 'round_of_16' | 'quarterfinals' | 'semifinals' | 'final';
+
+export const INVASION_TOURNAMENT_STAGES: InvasionTournamentStage[] = ['round_of_16', 'quarterfinals', 'semifinals', 'final'];
+
+/** What one tournament stage pays its winner and its loser. */
+export interface InvasionTournamentReward {
+  win: number;
+  lose: number;
+}
+
+export type InvasionTournamentRewards = Record<InvasionTournamentStage, InvasionTournamentReward>;
+
+export type InvasionTournamentStatus = 'started' | 'finished';
+
+/** One tournament round in the bracket: its stage, its state and its two fighters. */
+export interface InvasionTournamentRound {
+  id: string;
+  number: number;
+  stage: InvasionTournamentStage;
+  status: InvasionRoundStatus;
+  channel_id: string | null;
+  winner_player_id: string | null;
+  players: { player_id: string; user_id: string | null; name: string; outcome: InvasionRoundPlayerOutcome | null }[];
+}
+
+/** A tournament event and every round of it, for the dashboard bracket. */
+export interface InvasionTournament {
+  id: string;
+  stage: InvasionTournamentStage;
+  status: InvasionTournamentStatus;
+  winner_player_id: string | null;
+  winner_name: string | null;
+  created_at: string;
+  rounds: InvasionTournamentRound[];
+}
+
 export interface InvasionConfig {
   channel_type: InvasionChannelType;
   channel_id: string | null;
@@ -937,6 +981,8 @@ export interface InvasionConfig {
   passive_regen: InvasionPassiveRegen;
   /** The fatigue thresholds and their penalties, low to high. */
   fatigue_penalties: InvasionFatigueTier[];
+  /** What each tournament stage pays its winner and its loser. */
+  tournament_rewards: InvasionTournamentRewards;
   warnings: string[];
 }
 
@@ -1107,6 +1153,8 @@ export interface InvasionItem {
   aliases: string[];
   requirements: InvasionRequirement[];
   cooldown: number;
+  /** How many uses each new copy starts with. A copy that spends its last use is dropped. */
+  max_uses: number;
   affinity_id: string | null;
   mana_cost: number;
   /** Hit chance, 0 to 100. 100 means the item's effects always apply. */
@@ -1139,6 +1187,7 @@ export interface InvasionItemInput {
   aliases?: string[];
   price?: number;
   cooldown?: number;
+  max_uses?: number;
   affinity_id?: string | null;
   mana_cost?: number;
   /** Hit chance, 0 to 100. Missing means 100 (always applies). */
@@ -1196,7 +1245,7 @@ export interface InvasionAffinityInput {
 /** The image dropped on a Discord emoji field. The server builds the emoji name from the kind and the
  *  definition's name (`element_fire`, `rarity_s`, `..._d` for the off variant) and registers it on the bot. */
 export interface InvasionEmojiUploadInput {
-  kind: 'element' | 'rarity' | 'effect';
+  kind: 'element' | 'rarity' | 'effect' | 'rank';
   name: string;
   disabled: boolean;
   /** A data URL: image/png, image/jpeg or image/gif. */
@@ -1499,7 +1548,14 @@ export const api = {
       apiCall<{ rounds: InvasionRound[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/rounds?page=${query.page}&limit=${query.limit}${query.type ? `&type=${query.type}` : ''}${query.status ? `&status=${query.status}` : ''}`,
       ),
-    stopRound: (guildId: string) => apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/stop`, 'POST'),
+    stopRound: (guildId: string, id: string) => apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/stop`, 'POST'),
+    tournament: (guildId: string) => apiCall<{ tournament: InvasionTournament | null }>(`/guilds/${guildId}/m/invasion/rounds/tournament`),
+    startTournament: (guildId: string, pairs: { first: string; second: string }[]) =>
+      apiCall<{ id: string }>(`/guilds/${guildId}/m/invasion/rounds/tournament`, 'POST', { pairs }),
+    setRoundResult: (guildId: string, id: string, winnerPlayerId: string | null) =>
+      apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/result`, 'POST', {
+        winner_player_id: winnerPlayerId,
+      }),
     roundRoster: (guildId: string, id: string, query: { search?: string; status?: InvasionRoundPlayerStatus }) => {
       const params = new URLSearchParams();
       if (query.search) params.set('search', query.search);

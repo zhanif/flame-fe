@@ -7,8 +7,8 @@
   import RoundsTab from '$lib/modules/invasion/rounds/RoundsTab.svelte';
   import SettingsSkeleton from '$lib/modules/invasion/settings/SettingsSkeleton.svelte';
   import SettingsTab from '$lib/modules/invasion/settings/SettingsTab.svelte';
-  import StatisticSkeleton from '$lib/modules/invasion/statistic/StatisticSkeleton.svelte';
-  import StatisticTab from '$lib/modules/invasion/statistic/StatisticTab.svelte';
+  import LeaderboardSkeleton from '$lib/modules/invasion/leaderboard/LeaderboardSkeleton.svelte';
+  import LeaderboardTab from '$lib/modules/invasion/leaderboard/LeaderboardTab.svelte';
   import TransactionsTab from '$lib/modules/invasion/transactions/TransactionsTab.svelte';
   import { api } from '$lib/api/endpoints';
   import type { InvasionConfig, InvasionOverview } from '$lib/api/endpoints';
@@ -19,7 +19,7 @@
 
   let { guildId, isAdmin }: { guildId: string; isAdmin: boolean } = $props();
 
-  const tabParam = urlParam('tab', 'statistic');
+  const tabParam = urlParam('tab', 'leaderboard');
   const tab = $derived(tabParam.value);
 
   let overview: InvasionOverview | null = $state(null);
@@ -35,7 +35,7 @@
   });
 
   const tabs = [
-    { id: 'statistic', label: 'Statistic', icon: BarChart3 },
+    { id: 'leaderboard', label: 'Leaderboard', icon: BarChart3 },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -56,11 +56,11 @@
     <WarningBanner warnings={config.warnings} />
   {/if}
 
-  {#if tab === 'statistic'}
+  {#if tab === 'leaderboard'}
     {#if loading}
-      <StatisticSkeleton />
+      <LeaderboardSkeleton />
     {:else}
-      <StatisticTab {overview} />
+      <LeaderboardTab {overview} />
     {/if}
   {:else if tab === 'settings'}
     {#if config}

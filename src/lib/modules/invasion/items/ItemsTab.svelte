@@ -170,6 +170,7 @@
   let affinityId = $state('');
   let price = $state('0');
   let cooldown = $state('0');
+  let maxUses = $state('1');
   let manaCost = $state('0');
   let accuracy = $state('100');
   let aliases: string[] = $state([]);
@@ -518,7 +519,7 @@
 
   // The radar fills itself: with two or more items each axis is scaled to the best of the shown set, so
   // the comparison owns the whole chart instead of shrinking against the whole catalog (a 15k scroll
-  // next to a 76k jutsu). A single item has nothing to compare against, so it keeps the catalog scale.
+  // next to a 76k technique). A single item has nothing to compare against, so it keeps the catalog scale.
   // The zoom steps then stretch or widen that scale on top: below 1 zooms in, above 1 zooms out.
   const RADAR_ZOOM_STEPS = [0.5, 1, 2, 4];
   let radarZoomIndex = $state(1);
@@ -778,6 +779,7 @@
     affinityId = '';
     price = '0';
     cooldown = '0';
+    maxUses = '1';
     manaCost = '0';
     accuracy = '100';
     aliases = [];
@@ -808,6 +810,7 @@
     affinityId = item.affinity_id ?? '';
     price = String(item.price);
     cooldown = String(item.cooldown);
+    maxUses = String(item.max_uses);
     manaCost = String(item.mana_cost);
     accuracy = String(item.accuracy);
     aliases = [...item.aliases];
@@ -1001,6 +1004,7 @@
     affinity_id: affinityId || null,
     price: purchasable ? Number(price) || 0 : 0,
     cooldown: Number(cooldown) || 0,
+    max_uses: Number(maxUses) || 1,
     mana_cost: Number(manaCost) || 0,
     accuracy: Number(accuracy) || 0,
     aliases,
@@ -1253,7 +1257,7 @@
     </div>
   {:else if formParam.value === 'battle'}
     <div class="mt-5">
-      <div class="grid gap-4 sm:grid-cols-3">
+      <div class="grid gap-4 sm:grid-cols-4">
         <div>
           <span class={label}>Mana cost</span>
           <Input
@@ -1275,6 +1279,16 @@
           />
         </div>
         <div>
+          <span class={label}>Max uses</span>
+          <Input
+            bind:value={maxUses}
+            inputmode="numeric"
+            maxlength={2}
+            aria-label="Max uses"
+            oninput={restrictTo(onlyDigits, v => (maxUses = v))}
+          />
+        </div>
+        <div>
           <span class={label}>Accuracy (%)</span>
           <Input
             bind:value={accuracy}
@@ -1284,7 +1298,7 @@
             oninput={restrictTo(onlyDecimal, v => (accuracy = v))}
           />
         </div>
-        <div class="sm:col-span-3">
+        <div class="sm:col-span-4">
           <div class="flex items-center justify-between gap-3">
             <span class={label}>Effects</span>
             <Button variant="secondary" size="sm" onclick={addEffect} disabled={!defs?.effects.length}>

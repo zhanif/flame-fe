@@ -5,7 +5,16 @@ import { ITEM_CONFIG_SECTIONS, type ItemConfigSection } from '$lib/modules/invas
 /** The sections of the Invasion settings, after which the left column is built and which one the address
  *  (`?section=...`) opens. The item sections carry the `items-` prefix so they cannot collide with it. */
 export type SettingsSection =
-  'general' | 'items-general' | 'items-rarity' | 'items-affinity' | 'items-effect' | 'players' | 'ranks' | 'combat' | 'ownership';
+  | 'general'
+  | 'items-general'
+  | 'items-rarity'
+  | 'items-affinity'
+  | 'items-effect'
+  | 'players'
+  | 'ranks'
+  | 'combat'
+  | 'ownership'
+  | 'tournament';
 
 export interface SettingsNavItem {
   id: SettingsSection;
@@ -36,6 +45,11 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       { id: 'combat', label: 'Combat', icon: Swords },
       { id: 'ownership', label: 'Ownership', icon: Coins },
     ],
+  },
+  {
+    kind: 'group',
+    label: 'Rounds',
+    items: [{ id: 'tournament', label: 'Tournament', icon: Trophy }],
   },
 ];
 

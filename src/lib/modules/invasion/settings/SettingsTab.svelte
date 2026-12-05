@@ -8,6 +8,7 @@
   import PlayersPanel from '$lib/modules/invasion/settings/PlayersPanel.svelte';
   import RanksPanel from '$lib/modules/invasion/settings/RanksPanel.svelte';
   import CombatPanel from '$lib/modules/invasion/settings/CombatPanel.svelte';
+  import TournamentPanel from '$lib/modules/invasion/settings/TournamentPanel.svelte';
   import {
     SETTINGS_NAV,
     itemSectionOf,
@@ -96,6 +97,8 @@
       <CombatPanel {guildId} {config} {isAdmin} {onSaved} />
     {:else if active === 'ownership'}
       <OwnershipPanel {guildId} {config} {isAdmin} {onSaved} />
+    {:else if active === 'tournament'}
+      <TournamentPanel {guildId} {config} {isAdmin} {onSaved} />
     {:else if itemSection}
       <ItemConfig {guildId} {isAdmin} {meta} section={itemSection} onChanged={next => (meta = next)} />
     {/if}

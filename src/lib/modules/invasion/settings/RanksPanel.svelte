@@ -1,12 +1,15 @@
 <script lang="ts">
+  import AttachmentModal from '$lib/components/AttachmentModal.svelte';
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import ConfirmModal from '$lib/components/ConfirmModal.svelte';
+  import Emoji from '$lib/components/Emoji.svelte';
   import Input from '$lib/components/Input.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
+  import Toggle from '$lib/components/Toggle.svelte';
   import { api } from '$lib/api/endpoints';
-  import type { InvasionSystemRank } from '$lib/api/endpoints';
+  import type { InvasionEmoji, InvasionSystemRank, InvasionSystemRankInput } from '$lib/api/endpoints';
   import { label } from '$lib/ui';
   import { onlyDigits, restrictTo } from '$lib/utils/number-input';
   import { toast } from '$lib/stores/toast.svelte';
@@ -19,7 +22,18 @@
   // tier and caps what a round against it may pay. A mission pays the cap outright. A rank is not a rarity.
   let { guildId, isAdmin }: { guildId: string; isAdmin: boolean } = $props();
 
-  type Draft = { id: string; name: string; level: string; max_coin_rewards: string; isNew: boolean };
+  type Draft = {
+    id: string;
+    name: string;
+    level: string;
+    max_coin_rewards: string;
+    mission_daily_limit: string;
+    mission_required_wins: string;
+    is_mission: boolean;
+    is_dropping_loot: boolean;
+    emoji: InvasionEmoji;
+    isNew: boolean;
+  };
 
   let ranks = $state<InvasionSystemRank[]>([]);
   let loading = $state(true);
@@ -27,12 +41,22 @@
   let saving = $state(false);
   let removing = $state<InvasionSystemRank | null>(null);
   let removingBusy = $state(false);
+  let uploadOpen = $state(false);
+  let uploading = $state(false);
+  let uploadError = $state<string | null>(null);
+
+  const emptyEmoji = (): InvasionEmoji => ({ raw: null, raw_disabled: null, discord: null, discord_disabled: null });
 
   const draftOf = (rank: InvasionSystemRank): Draft => ({
     id: rank.id,
     name: rank.name,
     level: String(rank.level),
     max_coin_rewards: String(rank.max_coin_rewards),
+    mission_daily_limit: String(rank.mission_daily_limit),
+    mission_required_wins: String(rank.mission_required_wins),
+    is_mission: rank.is_mission,
+    is_dropping_loot: rank.is_dropping_loot,
+    emoji: { ...emptyEmoji(), ...rank.emoji },
     isNew: false,
   });
 
@@ -41,7 +65,9 @@
       Boolean(editing?.name.trim()) &&
       Number(editing?.level) >= 1 &&
       Number(editing?.level) <= 999 &&
-      Number(editing?.max_coin_rewards) >= 0,
+      Number(editing?.max_coin_rewards) >= 0 &&
+      Number(editing?.mission_daily_limit) >= 0 &&
+      Number(editing?.mission_required_wins) >= 0,
   );
 
   async function load() {
@@ -59,7 +85,18 @@
 
   function add() {
     const highest = ranks.reduce((max, rank) => Math.max(max, rank.level), 0);
-    editing = { id: '', name: '', level: String(highest + 1), max_coin_rewards: '500', isNew: true };
+    editing = {
+      id: '',
+      name: '',
+      level: String(highest + 1),
+      max_coin_rewards: '500',
+      mission_daily_limit: '10',
+      mission_required_wins: '0',
+      is_mission: true,
+      is_dropping_loot: true,
+      emoji: emptyEmoji(),
+      isNew: true,
+    };
   }
 
   function edit(rank: InvasionSystemRank) {
@@ -74,10 +111,15 @@
     if (!editing || !valid) return;
     saving = true;
     try {
-      const input = {
+      const input: InvasionSystemRankInput = {
         name: editing.name.trim(),
         level: Number(editing.level),
         max_coin_rewards: Number(editing.max_coin_rewards),
+        emoji: editing.emoji,
+        mission_daily_limit: Number(editing.mission_daily_limit),
+        mission_required_wins: Number(editing.mission_required_wins),
+        is_mission: editing.is_mission,
+        is_dropping_loot: editing.is_dropping_loot,
       };
       if (editing.isNew) {
         await api.invasion.createSystemRank(guildId, input);
@@ -108,6 +150,32 @@
       toast('error', e.message);
     } finally {
       removingBusy = false;
+    }
+  }
+
+  function openUpload() {
+    uploadError = null;
+    uploadOpen = true;
+  }
+
+  async function applyUpload({ dataUrl }: { dataUrl: string }) {
+    if (!editing) return;
+    uploading = true;
+    uploadError = null;
+    try {
+      const uploaded = await api.invasion.uploadEmoji(guildId, {
+        kind: 'rank',
+        name: editing.name.trim(),
+        disabled: false,
+        image: dataUrl,
+      });
+      editing.emoji = { ...editing.emoji, discord: uploaded.mention };
+      uploadOpen = false;
+      toast('success', `Uploaded as ${uploaded.name}. Save the rank to keep it.`);
+    } catch (e: any) {
+      uploadError = e.reason?.message ?? e.message ?? 'Could not upload the image';
+    } finally {
+      uploading = false;
     }
   }
 </script>
@@ -141,6 +209,58 @@
         aria-label="Reward cap"
         disabled={saving}
       />
+    </label>
+  </div>
+  <div class="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
+    <label class="block">
+      <span class={label}>Missions a day</span>
+      <Input
+        bind:value={editing!.mission_daily_limit}
+        inputmode="numeric"
+        maxlength={3}
+        placeholder="10"
+        oninput={restrictTo(onlyDigits, value => (editing!.mission_daily_limit = value))}
+        aria-label="Missions a day"
+        disabled={saving}
+      />
+    </label>
+    <label class="block">
+      <span class={label}>Wins to unlock</span>
+      <Input
+        bind:value={editing!.mission_required_wins}
+        inputmode="numeric"
+        maxlength={5}
+        placeholder="0"
+        oninput={restrictTo(onlyDigits, value => (editing!.mission_required_wins = value))}
+        aria-label="Wins to unlock"
+        disabled={saving}
+      />
+    </label>
+    <div class="block">
+      <span class={label}>Discord emoji</span>
+      <div class="flex items-center gap-2">
+        <Input bind:value={editing!.emoji.discord} maxlength={64} placeholder="<:name:id>" aria-label="Rank emoji" disabled={saving} />
+        {#if isAdmin}
+          <Button variant="secondary" size="sm" onclick={openUpload} disabled={saving || !editing!.name.trim()}>Upload</Button>
+        {/if}
+        <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60">
+          <Emoji emoji={editing!.emoji} />
+        </span>
+      </div>
+    </div>
+  </div>
+  <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+    <label class="flex items-center gap-2 text-xs text-zinc-400">
+      <Toggle on={editing!.is_mission} label="Missions open at this rank" onclick={() => (editing!.is_mission = !editing!.is_mission)} />
+      Missions open
+    </label>
+    <label class="flex items-center gap-2 text-xs text-zinc-400">
+      <Toggle
+        on={editing!.is_dropping_loot}
+        label="A round at this rank may drop an item"
+        onclick={() => (editing!.is_dropping_loot = !editing!.is_dropping_loot)}
+      />
+      Drops loot
     </label>
   </div>
   <div class="mt-3 flex justify-end gap-2">
@@ -180,10 +300,18 @@
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 py-3">
             <div class="flex min-w-0 items-center gap-2">
               <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60 text-zinc-400">
-                <Trophy class="h-3.5 w-3.5" />
+                <Emoji emoji={rank.emoji} />
               </span>
               <span class="truncate text-sm font-medium text-zinc-200">{rank.name}</span>
               <Badge tone="neutral">Level {rank.level}</Badge>
+              {#if rank.is_mission}
+                <Badge tone="info">{rank.mission_daily_limit}/day</Badge>
+              {:else}
+                <Badge tone="neutral">No missions</Badge>
+              {/if}
+              {#if !rank.is_dropping_loot}
+                <Badge tone="warning">No loot</Badge>
+              {/if}
             </div>
             <div class="flex items-center gap-1.5 text-[11px] text-zinc-400 sm:ml-auto" title="The most coins one round may pay">
               <Coins class="h-3.5 w-3.5 text-zinc-500" />
@@ -223,3 +351,14 @@
 >
   <p>A boss holding this rank must be given another one first; the API refuses the removal while one does.</p>
 </ConfirmModal>
+
+<AttachmentModal
+  show={uploadOpen}
+  title="Upload the rank emoji"
+  hint="It is registered on the bot as an application emoji named after this rank, with the rank_ prefix. PNG, JPG or GIF, at most 256 KB."
+  maxBytes={256 * 1024}
+  busy={uploading}
+  error={uploadError}
+  onApply={applyUpload}
+  onClose={() => (uploadOpen = false)}
+/>

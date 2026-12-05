@@ -3,7 +3,7 @@
   import PlayersSkeleton from '$lib/modules/invasion/players/PlayersSkeleton.svelte';
   import RoundsSkeleton from '$lib/modules/invasion/rounds/RoundsSkeleton.svelte';
   import SettingsSkeleton from '$lib/modules/invasion/settings/SettingsSkeleton.svelte';
-  import StatisticSkeleton from '$lib/modules/invasion/statistic/StatisticSkeleton.svelte';
+  import LeaderboardSkeleton from '$lib/modules/invasion/leaderboard/LeaderboardSkeleton.svelte';
   import TransactionsSkeleton from '$lib/modules/invasion/transactions/TransactionsSkeleton.svelte';
   import { urlParam } from '$lib/utils/url-param';
 
@@ -12,7 +12,7 @@
   // transaction history).
   let { isAdmin }: { isAdmin: boolean } = $props();
 
-  const tab = $derived(urlParam('tab', 'statistic').value);
+  const tab = $derived(urlParam('tab', 'leaderboard').value);
 </script>
 
 <div class="flex flex-wrap items-center justify-between gap-3" aria-hidden="true">
@@ -40,6 +40,6 @@
   {:else if tab === 'rounds'}
     <RoundsSkeleton />
   {:else}
-    <StatisticSkeleton />
+    <LeaderboardSkeleton />
   {/if}
 </div>
