@@ -38,6 +38,7 @@
   let activeTagId = $state(untrack(() => config.active_tag_id ?? ''));
   let participant = $state(untrack(() => config.participant_role_id ?? ''));
   let freeze = $state(untrack(() => config.freeze_transactions));
+  let sticky = $state(untrack(() => config.sticky_message));
 
   const forumTags = $derived(channels.find(c => c.id === channelId)?.tags ?? []);
   const tagOptions = $derived([{ value: '', label: 'No tag' }, ...forumTags.map(tag => ({ value: tag.id, label: tag.name }))]);
@@ -47,7 +48,8 @@
       channelId !== (config.channel_id ?? '') ||
       activeTagId !== (config.active_tag_id ?? '') ||
       participant !== (config.participant_role_id ?? '') ||
-      freeze !== config.freeze_transactions,
+      freeze !== config.freeze_transactions ||
+      sticky !== config.sticky_message,
   );
 
   // Switching the type drops the picked channel: a forum is not a channel, and the other way round.
@@ -82,6 +84,7 @@
         player_level_roles: config.player_level_roles,
         participant_role_id: participant || null,
         freeze_transactions: freeze,
+        sticky_message: sticky,
         alias_threshold: config.alias_threshold,
         punish_chance: config.punish_chance,
       });
@@ -157,6 +160,15 @@
     >
       <div class="sm:flex sm:justify-end">
         <Toggle on={freeze} disabled={!isAdmin} label="Freeze all transactions" onclick={() => (freeze = !freeze)} />
+      </div>
+    </SettingRow>
+    <SettingRow
+      title="Sticky raid banner"
+      hint="Keeps a banner in the channel of a running raid with Team Up, How to Play, Shop and Inventory. After three quiet minutes it is replaced with a fresh copy at the bottom, so it never buries the fight."
+      variant="caption"
+    >
+      <div class="sm:flex sm:justify-end">
+        <Toggle on={sticky} disabled={!isAdmin} label="Sticky raid banner" onclick={() => (sticky = !sticky)} />
       </div>
     </SettingRow>
   </div>

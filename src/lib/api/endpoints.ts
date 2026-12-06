@@ -1010,6 +1010,9 @@ export interface InvasionConfig {
   player_level_stats: InvasionPlayerLevelStat[];
   participant_role_id: string | null;
   freeze_transactions: boolean;
+  /** Keeps a banner with the registration and shop doors in a running raid's channel, reposted after three
+   *  minutes without a message. */
+  sticky_message: boolean;
   starting_coins: number;
   alias_threshold: number;
   punish_chance: number;
