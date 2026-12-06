@@ -11,6 +11,7 @@
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import SegmentedControl from '$lib/components/SegmentedControl.svelte';
   import Select from '$lib/components/Select.svelte';
+  import FinalizeRoundModal from '$lib/modules/invasion/rounds/FinalizeRoundModal.svelte';
   import PlayersTableSkeleton from '$lib/modules/invasion/players/PlayersTableSkeleton.svelte';
   import { itemLabel } from '$lib/modules/invasion/items/item-label';
   import { api } from '$lib/api/endpoints';
@@ -20,8 +21,12 @@
     InvasionPlayer,
     InvasionPlayerItem,
     InvasionPlayerLevelStat,
+    InvasionPlayerRound,
     InvasionPlayerStatWeight,
     InvasionPlayerType,
+    InvasionRoundPlayerOutcome,
+    InvasionRoundStatus,
+    InvasionRoundType,
     InvasionSystemKind,
     InvasionSystemRank,
   } from '$lib/api/endpoints';
@@ -36,12 +41,14 @@
     Bot,
     ChevronDown,
     Coins,
+    Flag,
     GitCompareArrows,
     Info,
     PackageMinus,
     PackagePlus,
     Pencil,
     Plus,
+    ScrollText,
     Search,
     SlidersHorizontal,
     Swords,
@@ -92,8 +99,29 @@
 
   const PANEL_TABS = [
     { id: 'inventory', label: 'Inventory', icon: Backpack },
+    { id: 'rounds', label: 'Rounds', icon: ScrollText },
     { id: 'editor', label: 'Editor', icon: Pencil },
   ] as const;
+
+  const ROUND_TYPE_LABELS: Record<InvasionRoundType, string> = {
+    raid: 'Raid',
+    challenge: 'Challenge',
+    versus: 'Versus',
+    mission: 'Mission',
+    training: 'Training',
+    tournament_round_of_16: 'Tournament (Round of 16)',
+    tournament_quarterfinals: 'Tournament (Quarterfinals)',
+    tournament_semifinals: 'Tournament (Semifinals)',
+    tournament_final: 'Tournament (Final)',
+  };
+  const ROUND_STATUS_LABELS: Record<InvasionRoundStatus, string> = { started: 'Started', finished: 'Finished' };
+  const ROUND_STATUS_TONES: Record<InvasionRoundStatus, 'info' | 'success'> = { started: 'info', finished: 'success' };
+  const ROUND_OUTCOME_LABELS: Record<InvasionRoundPlayerOutcome, string> = { win: 'Won', draw: 'Draw', lose: 'Lost' };
+  const ROUND_OUTCOME_TONES: Record<InvasionRoundPlayerOutcome, 'success' | 'neutral' | 'danger'> = {
+    win: 'success',
+    draw: 'neutral',
+    lose: 'danger',
+  };
 
   const PLAYER_TYPE_OPTIONS = [
     { value: 'user', label: 'Users' },
@@ -235,6 +263,17 @@
   // The counter drops any answer for an inventory the address has already left.
   let inventoryRequest = 0;
 
+  // The Rounds tab of an open player, one page at a time.
+  let playerRounds = $state<InvasionPlayerRound[]>([]);
+  let playerRoundsTotal = $state(0);
+  let playerRoundsPage = $state(1);
+  let playerRoundsLimit = $state(10);
+  let playerRoundsLoading = $state(false);
+  // Whose rounds the state above belongs to, so a page change or a tab switch keeps the list.
+  let playerRoundsOwner: string | null = null;
+  let playerRoundsRequest = 0;
+  let finalizeTarget = $state<InvasionPlayerRound | null>(null);
+
   let catalog = $state<InvasionItem[] | null>(null);
   let catalogLoading = $state(false);
   let showGrant = $state(false);
@@ -345,6 +384,58 @@
     void [guildId, inventoryParam.value, inventoryPage, inventoryLimit];
     untrack(() => void loadInventory());
   });
+
+  async function loadPlayerRounds() {
+    const id = inventoryParam.value;
+    if (!id) {
+      playerRoundsRequest++;
+      playerRoundsLoading = false;
+      return;
+    }
+    const request = ++playerRoundsRequest;
+    const fresh = playerRoundsOwner !== id;
+    const pageNo = fresh ? 1 : playerRoundsPage;
+    playerRoundsOwner = id;
+    if (fresh) {
+      playerRounds = [];
+      playerRoundsTotal = 0;
+      if (playerRoundsPage !== 1) playerRoundsPage = 1;
+    }
+    playerRoundsLoading = true;
+    try {
+      const result = await api.invasion.playerRounds(guildId, id, { page: pageNo, limit: playerRoundsLimit });
+      if (request !== playerRoundsRequest) return;
+      const pages = Math.max(Math.ceil(result.pagination.total / playerRoundsLimit), 1);
+      if (pageNo > pages) {
+        playerRoundsPage = pages;
+        return;
+      }
+      playerRounds = result.rounds;
+      playerRoundsTotal = result.pagination.total;
+    } catch (e: any) {
+      if (request !== playerRoundsRequest) return;
+      toast('error', e.message);
+    } finally {
+      if (request === playerRoundsRequest) playerRoundsLoading = false;
+    }
+  }
+
+  $effect(() => {
+    const id = inventoryParam.value;
+    const view = panelParam.value;
+    void playerRoundsPage;
+    void playerRoundsLimit;
+    untrack(() => {
+      if (!id || view !== 'rounds') return;
+      void loadPlayerRounds();
+    });
+  });
+
+  async function refreshAfterFinalize() {
+    await loadPlayerRounds();
+    await load();
+    if (inventoryParam.value) await loadInventory();
+  }
 
   const selected = $derived(selectedId ? (cache[selectedId] ?? null) : null);
 
@@ -547,6 +638,7 @@
   function openInventory(player: InvasionPlayer) {
     cache[player.id] = player;
     inventoryPage = 1;
+    if (playerRoundsOwner !== player.id) playerRoundsPage = 1;
     inventoryParam.value = player.id;
     panelParam.value = 'inventory';
   }
@@ -859,19 +951,140 @@
   </div>
 {/snippet}
 
+{#snippet playerRoundsPanel(player: InvasionPlayer)}
+  <p class="mt-4 text-[11px] text-zinc-500">
+    {playerRoundsTotal}
+    {playerRoundsTotal === 1 ? 'round' : 'rounds'}
+  </p>
+
+  <div class="mt-4">
+    {#if playerRoundsLoading && !playerRounds.length}
+      <div class="overflow-x-auto rounded-xl ring-1 ring-zinc-800/60">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
+              <th class="{th} w-16">#</th>
+              <th class={th}>Type</th>
+              <th class="{th} w-24">Status</th>
+              <th class="{th} w-24">Outcome</th>
+              <th class="{th} w-28 text-right">Damage</th>
+              <th class="{th} w-28">Started</th>
+              <th class="{th} w-12"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
+            {#each Array(3) as _, row (row)}
+              <tr>
+                <td class={td}><div class="h-3 w-6 rounded bg-zinc-800/40 animate-pulse"></div></td>
+                <td class={td}><div class="h-3 w-2/3 rounded bg-zinc-800/40 animate-pulse"></div></td>
+                <td class={td}><div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
+                <td class={td}><div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
+                <td class={td}><div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div></td>
+                <td class={td}><div class="h-3 w-20 rounded bg-zinc-800/40 animate-pulse"></div></td>
+                <td class={td}></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else}
+      <div class="rounded-xl ring-1 ring-zinc-800/60">
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
+                <th class="{th} w-16">#</th>
+                <th class={th}>Type</th>
+                <th class="{th} w-24">Status</th>
+                <th class="{th} w-24">Outcome</th>
+                <th class="{th} w-28 text-right">Damage</th>
+                <th class="{th} w-28">Started</th>
+                <th class="{th} w-12"></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-800/30">
+              {#each playerRounds as round (round.id)}
+                <tr class="transition-colors hover:bg-zinc-800/30">
+                  <td class="{td} tabular-nums text-zinc-500">#{round.number}</td>
+                  <td class={td}>
+                    <span class="flex items-center gap-2">
+                      <span class="text-xs font-semibold text-zinc-100">{ROUND_TYPE_LABELS[round.type]}</span>
+                      {#if round.mvp}
+                        <Badge tone="warning">MVP</Badge>
+                      {/if}
+                    </span>
+                  </td>
+                  <td class={td}>
+                    <Badge tone={ROUND_STATUS_TONES[round.status]}>{ROUND_STATUS_LABELS[round.status]}</Badge>
+                  </td>
+                  <td class={td}>
+                    {#if round.outcome}
+                      <Badge tone={ROUND_OUTCOME_TONES[round.outcome]}>{ROUND_OUTCOME_LABELS[round.outcome]}</Badge>
+                    {:else}
+                      <span class="text-xs text-zinc-500">None</span>
+                    {/if}
+                  </td>
+                  <td class="{td} text-right tabular-nums text-zinc-300">{round.damage_dealt.toLocaleString('en-US')}</td>
+                  <td class="{td} text-zinc-400">{when(round.created_at)}</td>
+                  <td class="{td} text-right">
+                    {#if isAdmin && round.status === 'started'}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onclick={() => (finalizeTarget = round)}
+                        aria-label="Finalize round #{round.number}"
+                        title="Finalize this round"
+                      >
+                        <Flag class="h-3.5 w-3.5 text-blue-400" />
+                      </Button>
+                    {/if}
+                  </td>
+                </tr>
+              {:else}
+                <tr>
+                  <td colspan="7" class="px-5 py-8 text-center text-xs text-zinc-500">
+                    {player.name} has not joined a round yet.
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#if playerRoundsTotal > 0}
+          <Pagination
+            page={playerRoundsPage}
+            limit={playerRoundsLimit}
+            total={playerRoundsTotal}
+            onPage={value => (playerRoundsPage = value)}
+            onLimit={value => {
+              playerRoundsLimit = value;
+              playerRoundsPage = 1;
+            }}
+          />
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet playerPanel(player: InvasionPlayer)}
   {@const editorActive = panelParam.value === 'editor' && isAdmin && player.type === 'system'}
+  {@const roundsActive = panelParam.value === 'rounds'}
+  {@const inventoryActive = !editorActive && !roundsActive}
   <div class="flex items-center justify-between gap-3 border-zinc-800/60">
     <div class="flex items-center gap-1" role="tablist" aria-label="Player section">
       {#each PANEL_TABS as tab (tab.id)}
         {#if tab.id !== 'editor' || (isAdmin && player.type === 'system')}
-          {@const active = tab.id === 'editor' ? editorActive : !editorActive}
+          {@const active = tab.id === 'editor' ? editorActive : tab.id === 'rounds' ? roundsActive : inventoryActive}
           {@const Icon = tab.icon}
           <button
             type="button"
             role="tab"
             aria-selected={active}
-            onclick={() => (tab.id === 'editor' ? openEdit(player) : (panelParam.value = 'inventory'))}
+            onclick={() => {
+              if (tab.id === 'editor') openEdit(player);
+              else panelParam.value = tab.id;
+            }}
             class="relative -mb-px inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/50 {active
               ? 'text-zinc-100'
               : 'text-zinc-500 hover:text-zinc-300'}"
@@ -920,6 +1133,8 @@
     <div class="mt-4">
       {@render playerForm()}
     </div>
+  {:else if roundsActive}
+    {@render playerRoundsPanel(player)}
   {:else}
     <p class="mt-4 text-[11px] text-zinc-500">
       {inventoryTotal}
@@ -1154,9 +1369,7 @@
                       <td colspan="6" class="px-5 py-12 text-center">
                         <p class="text-sm font-semibold text-zinc-300">{filtering ? 'No players match' : 'No players yet'}</p>
                         <p class="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
-                          {filtering
-                            ? 'Try another name, id or type.'
-                            : 'Users join themselves with /invasion register in Discord. The dashboard can only add a system player.'}
+                          {filtering ? 'Try another name, id or type.' : 'Users join themselves with /invasion register in Discord.'}
                         </p>
                       </td>
                     </tr>
@@ -1295,6 +1508,8 @@
     </Card>
   </div>
 </div>
+
+<FinalizeRoundModal {guildId} round={finalizeTarget} onClose={() => (finalizeTarget = null)} onDone={refreshAfterFinalize} />
 
 <ConfirmModal
   show={Boolean(removeTarget)}

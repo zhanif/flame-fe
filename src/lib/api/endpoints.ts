@@ -851,6 +851,19 @@ export interface InvasionRoundRoster {
   total: number;
 }
 
+/** One round a player took part in, for the player accordion's Rounds tab. */
+export interface InvasionPlayerRound {
+  id: string;
+  number: number;
+  type: InvasionRoundType;
+  status: InvasionRoundStatus;
+  created_at: string;
+  team: number;
+  outcome: InvasionRoundPlayerOutcome | null;
+  damage_dealt: number;
+  mvp: boolean;
+}
+
 /** One turn of a round's battle log, as the Actions tab reads it. `action` is the rendered battle text with
  *  mentions already turned into names. */
 export interface InvasionRoundAction {
@@ -940,6 +953,17 @@ export type InvasionTournamentRewards = Record<InvasionTournamentStage, Invasion
 
 export type InvasionTournamentStatus = 'started' | 'finished';
 
+/** One fighter in a tournament bracket card. */
+export interface InvasionTournamentFighter {
+  player_id: string;
+  user_id: string | null;
+  name: string;
+  avatar_url: string | null;
+  type: InvasionPlayerType;
+  damage_dealt: number;
+  outcome: InvasionRoundPlayerOutcome | null;
+}
+
 /** One tournament round in the bracket: its stage, its state and its two fighters. */
 export interface InvasionTournamentRound {
   id: string;
@@ -948,18 +972,33 @@ export interface InvasionTournamentRound {
   status: InvasionRoundStatus;
   channel_id: string | null;
   winner_player_id: string | null;
-  players: { player_id: string; user_id: string | null; name: string; outcome: InvasionRoundPlayerOutcome | null }[];
+  players: InvasionTournamentFighter[];
 }
 
 /** A tournament event and every round of it, for the dashboard bracket. */
 export interface InvasionTournament {
   id: string;
   stage: InvasionTournamentStage;
+  /** The stage the event opened at; a short event starts later in the bracket. */
+  start_stage: InvasionTournamentStage;
   status: InvasionTournamentStatus;
   winner_player_id: string | null;
   winner_name: string | null;
   created_at: string;
   rounds: InvasionTournamentRound[];
+}
+
+/** One tournament event as the list table reads it, without its rounds. */
+export interface InvasionTournamentRow {
+  id: string;
+  stage: InvasionTournamentStage;
+  start_stage: InvasionTournamentStage;
+  status: InvasionTournamentStatus;
+  pairs: number;
+  finished_pairs: number;
+  winner_player_id: string | null;
+  winner_name: string | null;
+  created_at: string;
 }
 
 export interface InvasionConfig {
@@ -1526,6 +1565,10 @@ export const api = {
       apiCall<{ items: InvasionPlayerItem[]; total: number }>(
         `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}`,
       ),
+    playerRounds: (guildId: string, id: string, query: { page: number; limit: number }) =>
+      apiCall<{ rounds: InvasionPlayerRound[]; pagination: Pagination }>(
+        `/guilds/${guildId}/m/invasion/players/${id}/rounds?page=${query.page}&limit=${query.limit}`,
+      ),
     adjustPlayerCoins: (guildId: string, id: string, input: { amount: number; reason: string }) =>
       apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}/coins`, 'POST', input),
     revokePlayerItem: (
@@ -1549,9 +1592,24 @@ export const api = {
         `/guilds/${guildId}/m/invasion/rounds?page=${query.page}&limit=${query.limit}${query.type ? `&type=${query.type}` : ''}${query.status ? `&status=${query.status}` : ''}`,
       ),
     stopRound: (guildId: string, id: string) => apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/stop`, 'POST'),
+    finalizeRound: (guildId: string, id: string, winnerPlayerId: string | null) =>
+      apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/finalize`, 'POST', {
+        winner_player_id: winnerPlayerId,
+      }),
+    locateRound: (guildId: string, id: string, limit: number) =>
+      apiCall<{ page: number; index: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/locate?limit=${limit}`),
     tournament: (guildId: string) => apiCall<{ tournament: InvasionTournament | null }>(`/guilds/${guildId}/m/invasion/rounds/tournament`),
-    startTournament: (guildId: string, pairs: { first: string; second: string }[]) =>
-      apiCall<{ id: string }>(`/guilds/${guildId}/m/invasion/rounds/tournament`, 'POST', { pairs }),
+    tournaments: (
+      guildId: string,
+      query: { page: number; limit: number; status?: InvasionTournamentStatus; stage?: InvasionTournamentStage },
+    ) =>
+      apiCall<{ tournaments: InvasionTournamentRow[]; pagination: Pagination }>(
+        `/guilds/${guildId}/m/invasion/rounds/tournaments?page=${query.page}&limit=${query.limit}${query.status ? `&status=${query.status}` : ''}${query.stage ? `&stage=${query.stage}` : ''}`,
+      ),
+    tournamentBracket: (guildId: string, id: string) =>
+      apiCall<{ tournament: InvasionTournament | null }>(`/guilds/${guildId}/m/invasion/rounds/tournaments/${id}`),
+    startTournament: (guildId: string, stage: InvasionTournamentStage, pairs: { first: string; second: string }[], thread?: boolean) =>
+      apiCall<{ id: string }>(`/guilds/${guildId}/m/invasion/rounds/tournament`, 'POST', { stage, pairs, thread }),
     setRoundResult: (guildId: string, id: string, winnerPlayerId: string | null) =>
       apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/result`, 'POST', {
         winner_player_id: winnerPlayerId,

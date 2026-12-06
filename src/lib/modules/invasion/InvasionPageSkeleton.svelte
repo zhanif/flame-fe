@@ -2,6 +2,7 @@
   import ItemsSkeleton from '$lib/modules/invasion/items/ItemsSkeleton.svelte';
   import PlayersSkeleton from '$lib/modules/invasion/players/PlayersSkeleton.svelte';
   import RoundsSkeleton from '$lib/modules/invasion/rounds/RoundsSkeleton.svelte';
+  import TournamentSkeleton from '$lib/modules/invasion/tournament/TournamentSkeleton.svelte';
   import SettingsSkeleton from '$lib/modules/invasion/settings/SettingsSkeleton.svelte';
   import LeaderboardSkeleton from '$lib/modules/invasion/leaderboard/LeaderboardSkeleton.svelte';
   import TransactionsSkeleton from '$lib/modules/invasion/transactions/TransactionsSkeleton.svelte';
@@ -22,7 +23,7 @@
     {/each}
   </div>
   <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-zinc-800/50 ring-1 ring-zinc-700/50">
-    {#each [28, 28, 32, 40] as width, n (n)}
+    {#each [24, 32, 20, 24, 40] as width, n (n)}
       <div class="h-8 w-{width} rounded-lg bg-zinc-700/30 animate-pulse"></div>
     {/each}
   </div>
@@ -39,6 +40,8 @@
     <TransactionsSkeleton />
   {:else if tab === 'rounds'}
     <RoundsSkeleton />
+  {:else if tab === 'tournament'}
+    <TournamentSkeleton />
   {:else}
     <LeaderboardSkeleton />
   {/if}

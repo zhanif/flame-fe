@@ -5,6 +5,7 @@
   import ItemsTab from '$lib/modules/invasion/items/ItemsTab.svelte';
   import PlayersTab from '$lib/modules/invasion/players/PlayersTab.svelte';
   import RoundsTab from '$lib/modules/invasion/rounds/RoundsTab.svelte';
+  import TournamentTab from '$lib/modules/invasion/tournament/TournamentTab.svelte';
   import SettingsSkeleton from '$lib/modules/invasion/settings/SettingsSkeleton.svelte';
   import SettingsTab from '$lib/modules/invasion/settings/SettingsTab.svelte';
   import LeaderboardSkeleton from '$lib/modules/invasion/leaderboard/LeaderboardSkeleton.svelte';
@@ -12,7 +13,7 @@
   import TransactionsTab from '$lib/modules/invasion/transactions/TransactionsTab.svelte';
   import { api } from '$lib/api/endpoints';
   import type { InvasionConfig, InvasionOverview } from '$lib/api/endpoints';
-  import { BarChart3, Coins, Package, ScrollText, Settings, Users } from '@lucide/svelte';
+  import { BarChart3, Coins, Package, ScrollText, Settings, Trophy, Users } from '@lucide/svelte';
   import { toast } from '$lib/stores/toast.svelte';
   import { urlParam } from '$lib/utils/url-param';
   import { onMount } from 'svelte';
@@ -41,6 +42,7 @@
 
   const dataTabs = [
     { id: 'rounds', label: 'Rounds', icon: ScrollText },
+    { id: 'tournament', label: 'Tournament', icon: Trophy },
     { id: 'items', label: 'Items', icon: Package },
     { id: 'players', label: 'Players', icon: Users },
     { id: 'transactions', label: 'Transactions', icon: Coins },
@@ -72,6 +74,8 @@
     <ItemsTab {guildId} {isAdmin} />
   {:else if tab === 'rounds'}
     <RoundsTab {guildId} {isAdmin} />
+  {:else if tab === 'tournament'}
+    <TournamentTab {guildId} {isAdmin} />
   {:else if tab === 'players'}
     <PlayersTab {guildId} {config} {isAdmin} />
   {:else if tab === 'transactions'}

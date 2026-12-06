@@ -36,7 +36,7 @@
             <td class={td}><div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="h-3 w-24 rounded bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="h-6 w-28 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
-            <td class={td}><div class="h-3 w-32 rounded bg-zinc-800/40 animate-pulse"></div></td>
+            <td class={td}><div class="h-3 rounded bg-zinc-800/40 animate-pulse"></div></td>
             <td class={td}><div class="ml-auto h-6 w-6 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
           </tr>
         {/each}

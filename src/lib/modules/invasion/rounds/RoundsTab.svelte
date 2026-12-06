@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   /* eslint-disable svelte/no-at-html-tags -- renderMarkdown escapes the text before it adds any tag */
   import Avatar from '$lib/components/Avatar.svelte';
   import Badge from '$lib/components/Badge.svelte';
@@ -11,11 +11,11 @@
   import Pagination from '$lib/components/Pagination.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import Select from '$lib/components/Select.svelte';
+  import FinalizeRoundModal from '$lib/modules/invasion/rounds/FinalizeRoundModal.svelte';
   import RoundsTableSkeleton from '$lib/modules/invasion/rounds/RoundsTableSkeleton.svelte';
   import { rewardLines, rewardMarks } from '$lib/modules/invasion/rounds/reward-lines';
-  import { api, INVASION_TOURNAMENT_STAGES } from '$lib/api/endpoints';
+  import { api } from '$lib/api/endpoints';
   import type {
-    InvasionPlayer,
     InvasionRound,
     InvasionRoundAction,
     InvasionRoundMvpCalculation,
@@ -25,29 +25,13 @@
     InvasionRoundRosterPlayer,
     InvasionRoundStatus,
     InvasionRoundType,
-    InvasionTournament,
-    InvasionTournamentRound,
-    InvasionTournamentStage,
   } from '$lib/api/endpoints';
   import { router } from '$lib/stores/router.svelte';
   import { toast } from '$lib/stores/toast.svelte';
   import { label, td, th } from '$lib/ui';
   import { renderMarkdown } from '$lib/utils/discord-markdown';
   import { urlNumber, urlParam } from '$lib/utils/url-param';
-  import {
-    ChevronDown,
-    Coins,
-    Eye,
-    Flag,
-    HeartPulse,
-    ScrollText,
-    Search,
-    SlidersHorizontal,
-    Swords,
-    Trophy,
-    Users,
-    X,
-  } from '@lucide/svelte';
+  import { ChevronDown, Coins, Eye, Flag, HeartPulse, ScrollText, Search, SlidersHorizontal, Swords, Users, X } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { slide } from 'svelte/transition';
@@ -94,7 +78,7 @@
     value,
     label: ROSTER_STATUS_LABELS[value],
   }));
-  const OUTCOME_LABELS: Record<InvasionRoundPlayerOutcome, string> = { win: 'Won', draw: 'Drew', lose: 'Lost' };
+  const OUTCOME_LABELS: Record<InvasionRoundPlayerOutcome, string> = { win: 'Won', draw: 'Draw', lose: 'Lost' };
   const OUTCOME_TONES: Record<InvasionRoundPlayerOutcome, 'success' | 'neutral' | 'danger'> = {
     win: 'success',
     draw: 'neutral',
@@ -120,8 +104,8 @@
   let total = $state(0);
   let loaded = $state(false);
   let loading = $state(false);
-  let stopTarget = $state<InvasionRound | null>(null);
-  let stopping = $state(false);
+  // The round whose finalize dialog is open, if any.
+  let finalizeTarget = $state<InvasionRound | null>(null);
   // The counter drops any page answer the address has already left.
   let request = 0;
 
@@ -149,33 +133,6 @@
   let reviving = $state(false);
   let detailTarget = $state<InvasionRoundRosterPlayer | null>(null);
 
-  // The tournament bracket and the two moderator actions around it: opening an event (eight first-round
-  // pairs) and deciding a finished duel whose result was not a win or a loss.
-  let tournament = $state<InvasionTournament | null>(null);
-  let deciding = $state(false);
-  let decideTarget = $state<InvasionRoundRoster | null>(null);
-  let resultBusy = $state(false);
-  let startingTournament = $state(false);
-  let startOpen = $state(false);
-  let tournamentPlayers = $state<InvasionPlayer[]>([]);
-  let pairs = $state(Array.from({ length: 8 }, () => ({ first: '', second: '' })));
-
-  const STAGE_LABELS: Record<InvasionTournamentStage, string> = {
-    round_of_16: 'Round of 16',
-    quarterfinals: 'Quarterfinals',
-    semifinals: 'Semifinals',
-    final: 'Final',
-  };
-  const stageRounds = (stage: InvasionTournamentStage): InvasionTournamentRound[] =>
-    tournament?.rounds.filter(round => round.stage === stage) ?? [];
-  const tournamentConsistent = $derived.by(() => {
-    const ids = pairs.flatMap(pair => [pair.first, pair.second]).filter(Boolean);
-    return ids.length === 16 && new Set(ids).size === 16;
-  });
-  const playerOptions = $derived(tournamentPlayers.map(player => ({ value: player.id, label: player.name })));
-  const canDecide = (round: InvasionRound) =>
-    isAdmin && round.status === 'finished' && (round.type === 'versus' || round.type.startsWith('tournament_'));
-  const decidingTournament = $derived(Boolean(decideTarget?.round.type.startsWith('tournament_')));
   // The round the roster was last loaded for. Every `?key` change replaces the router's query object, so
   // an effect reading it wakes on any of them; this keeps a page switch from resetting the open round.
   let lastRound: string | null = null;
@@ -210,95 +167,14 @@
     untrack(() => void load());
   });
 
-  // The bracket is not paged; it loads once per guild and is refreshed by every action that can change it.
-  $effect(() => {
-    void guildId;
-    untrack(() => void loadTournament());
-  });
-
   function clearFilters() {
     router.setQuery({ type: null, status: null, page: null, round: null, panel: null, apage: null });
   }
 
-  async function stopRound() {
-    if (!stopTarget) return;
-    const target = stopTarget;
-    stopping = true;
-    try {
-      const { number } = await api.invasion.stopRound(guildId, target.id);
-      stopTarget = null;
-      toast('success', `Round #${number} finalized`, 'Its channel was told the round is over and the rewards were paid.');
-      await load();
-      await loadTournament();
-      if (rosterId) await loadRoster();
-      if (rosterId && panel === 'actions') await loadActions();
-    } catch (e: any) {
-      toast('error', e.message);
-    } finally {
-      stopping = false;
-    }
-  }
-
-  async function loadTournament() {
-    try {
-      tournament = (await api.invasion.tournament(guildId)).tournament;
-    } catch (e: any) {
-      toast('error', e.message);
-    }
-  }
-
-  async function openTournament() {
-    startOpen = true;
-    try {
-      const result = await api.invasion.players(guildId, { page: 1, limit: 100, type: 'user' });
-      tournamentPlayers = result.players;
-    } catch (e: any) {
-      toast('error', e.message);
-    }
-  }
-
-  async function startTournament() {
-    if (!tournamentConsistent) return;
-    startingTournament = true;
-    try {
-      await api.invasion.startTournament(guildId, pairs);
-      startOpen = false;
-      pairs = Array.from({ length: 8 }, () => ({ first: '', second: '' }));
-      toast('success', 'Tournament started', 'Eight first-round duels were opened.');
-      await load();
-      await loadTournament();
-    } catch (e: any) {
-      toast('error', e.message);
-    } finally {
-      startingTournament = false;
-    }
-  }
-
-  async function openDecide(round: Pick<InvasionRound, 'id' | 'number'>) {
-    try {
-      decideTarget = await api.invasion.roundRoster(guildId, round.id, {});
-      deciding = true;
-    } catch (e: any) {
-      toast('error', e.message);
-    }
-  }
-
-  async function decide(winnerPlayerId: string | null) {
-    if (!decideTarget) return;
-    resultBusy = true;
-    try {
-      const { number } = await api.invasion.setRoundResult(guildId, decideTarget.round.id, winnerPlayerId);
-      deciding = false;
-      decideTarget = null;
-      toast('success', `Round #${number} result saved`);
-      await load();
-      await loadTournament();
-      if (rosterId) await loadRoster();
-    } catch (e: any) {
-      toast('error', e.message);
-    } finally {
-      resultBusy = false;
-    }
+  async function refreshAfterFinalize() {
+    await load();
+    if (rosterId) await loadRoster();
+    if (rosterId && panel === 'actions') await loadActions();
   }
 
   const when = (ts: string) =>
@@ -435,88 +311,6 @@
     </p>
   </div>
 
-  <Card>
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <SectionTitle icon={Trophy} title="Tournament" />
-      {#if isAdmin && (!tournament || tournament.status === 'finished')}
-        <Button variant="primary" size="sm" onclick={openTournament}>Start tournament</Button>
-      {/if}
-    </div>
-
-    {#if !tournament}
-      <p class="mt-3 text-xs leading-relaxed text-zinc-500">
-        No tournament has been run yet. A tournament opens the round of 16 with eight pairs; after that the winners are paired by themselves
-        until the final.
-      </p>
-    {:else}
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <Badge tone={tournament.status === 'finished' ? 'success' : 'info'}>{STAGE_LABELS[tournament.stage]}</Badge>
-        <span class="text-xs text-zinc-500">{tournament.status === 'finished' ? 'Finished' : 'In progress'}</span>
-        {#if tournament.winner_name}
-          <Badge tone="warning">Winner · {tournament.winner_name}</Badge>
-        {/if}
-        <span class="text-[11px] text-zinc-600">Started {when(tournament.created_at)}</span>
-      </div>
-
-      <div class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {#each INVASION_TOURNAMENT_STAGES as stage (stage)}
-          <div class="rounded-xl bg-zinc-800/20 p-2 ring-1 ring-zinc-800/60">
-            <p class="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">{STAGE_LABELS[stage]}</p>
-            <div class="space-y-1.5">
-              {#each stageRounds(stage) as round (round.id)}
-                <div class="rounded-lg bg-zinc-900/60 p-2 ring-1 ring-zinc-800/60">
-                  {#each round.players as fighter (fighter.player_id)}
-                    <div
-                      class="flex items-center justify-between gap-2 rounded px-1.5 py-0.5 {fighter.outcome === 'win'
-                        ? 'bg-emerald-500/10'
-                        : ''}"
-                    >
-                      <span class="flex min-w-0 items-center gap-1.5">
-                        <span
-                          class="h-1.5 w-1.5 shrink-0 rounded-full {fighter.outcome === 'win'
-                            ? 'bg-emerald-400'
-                            : fighter.outcome === 'lose'
-                              ? 'bg-zinc-600'
-                              : 'bg-amber-400'}"
-                        ></span>
-                        <span class="truncate text-xs {fighter.outcome === 'win' ? 'font-semibold text-zinc-100' : 'text-zinc-400'}"
-                          >{fighter.name}</span
-                        >
-                      </span>
-                      <span class="shrink-0 text-[10px] uppercase tracking-wide text-zinc-600">
-                        {fighter.outcome === 'win'
-                          ? 'Win'
-                          : fighter.outcome === 'lose'
-                            ? 'Loss'
-                            : fighter.outcome === 'draw'
-                              ? 'Draw'
-                              : '—'}
-                      </span>
-                    </div>
-                  {/each}
-                  <div class="mt-1 flex items-center justify-between gap-2 border-t border-zinc-800/60 px-1.5 pt-1">
-                    <span class="text-[10px] tabular-nums text-zinc-600"
-                      >#{round.number} · {round.status === 'finished' ? 'Finished' : 'Live'}</span
-                    >
-                    {#if isAdmin && round.status === 'finished' && !round.winner_player_id}
-                      <button
-                        type="button"
-                        class="cursor-pointer text-[10px] font-semibold text-blue-400 outline-none hover:text-blue-300 focus-visible:ring-2 focus-visible:ring-blue-500/50"
-                        onclick={() => openDecide(round)}>Decide</button
-                      >
-                    {/if}
-                  </div>
-                </div>
-              {:else}
-                <p class="px-1 py-2 text-[11px] text-zinc-600">Not played yet.</p>
-              {/each}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </Card>
-
   <div class="grid items-start gap-3 lg:grid-cols-[17rem_1fr]">
     <div class="min-w-0 lg:col-start-2 lg:row-start-1">
       {#if !loaded}
@@ -530,10 +324,9 @@
                   <th class="{th} w-16">#</th>
                   <th class={th}>Type</th>
                   <th class="{th} w-28">Status</th>
-                  <th class="{th} w-24 text-right">Players</th>
                   <th class="{th} w-36">MVP by</th>
                   <th class="{th} w-40">Channel</th>
-                  <th class="{th} w-48">Started</th>
+                  <th class="{th} w-52">Started</th>
                   <th class="{th} w-12"></th>
                 </tr>
               </thead>
@@ -557,11 +350,15 @@
                     <td class={td}>
                       <Badge tone={STATUS_TONES[round.status]}>{STATUS_LABELS[round.status]}</Badge>
                     </td>
-                    <td class="{td} text-right tabular-nums text-zinc-300">{round.player_count.toLocaleString('en-US')}</td>
                     <td class="{td} text-xs text-zinc-400">{MVP_LABELS[round.mvp_calculation]}</td>
                     <td class={td}>
                       {#if round.channel_id}
-                        <div role="presentation" onclick={event => event.stopPropagation()} onkeydown={event => event.stopPropagation()}>
+                        <div
+                          class="max-w-[7.5rem] overflow-hidden"
+                          role="presentation"
+                          onclick={event => event.stopPropagation()}
+                          onkeydown={event => event.stopPropagation()}
+                        >
                           <ChannelChip
                             channel={round.channel_name ? { name: round.channel_name, type: round.channel_type ?? 0 } : undefined}
                           />
@@ -624,26 +421,11 @@
                               {/each}
                             </div>
                             <div class="flex items-center gap-1">
-                              {#if canDecide(round)}
-                                <Button variant="soft" size="sm" onclick={() => openDecide(round)} title="Decide who won this round">
-                                  <Swords class="h-3.5 w-3.5" />
-                                  Decide
+                              {#if isAdmin && round.status === 'started'}
+                                <Button variant="soft" size="sm" onclick={() => (finalizeTarget = round)} title="Finalize this round">
+                                  <Flag class="h-3.5 w-3.5" />
                                 </Button>
                               {/if}
-                              <Button
-                                variant="soft"
-                                size="icon"
-                                disabled={!isAdmin || round.status !== 'started'}
-                                aria-label="Finalize round #{round.number}"
-                                title={round.status !== 'started'
-                                  ? 'Only a round in progress can be finalized'
-                                  : isAdmin
-                                    ? 'Finalize this round'
-                                    : 'Admins only'}
-                                onclick={() => (stopTarget = round)}
-                              >
-                                <Flag class="h-3.5 w-3.5" />
-                              </Button>
                             </div>
                           </div>
 
@@ -667,7 +449,7 @@
                             </div>
 
                             {#if rosterLoading && !roster}
-                              <p class="mt-4 py-6 text-center text-xs text-zinc-500">Loading the roster…</p>
+                              <p class="mt-4 py-6 text-center text-xs text-zinc-500">Loading the rosterâ€¦</p>
                             {:else if !roster?.players.length}
                               <p class="mt-4 py-6 text-center text-xs text-zinc-500">
                                 {rosterSearch || rosterStatus ? 'No fighter matches.' : 'Nobody joined this round.'}
@@ -678,7 +460,7 @@
                                   <thead>
                                     <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
                                       <th class={th}>Fighter</th>
-                                      <th class="{th} w-80">Stat</th>
+                                      <th class="{th} w-56">Stat</th>
                                       <th class="{th} w-32">State</th>
                                       <th class="{th} w-28">Outcome</th>
                                       <th class="{th} w-28 text-right">Damage</th>
@@ -701,7 +483,7 @@
                                           </div>
                                         </td>
                                         <td class={td}>
-                                          <div class="w-72 space-y-1.5">
+                                          <div class="w-48 space-y-1.5">
                                             <div class="flex items-center gap-2">
                                               <span class="w-6 shrink-0 text-[10px] font-semibold tracking-wide text-rose-400">HP</span>
                                               <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-800">
@@ -710,9 +492,6 @@
                                                   style={`width: ${poolPercent(fighter.hp, fighter.max_hp)}%`}
                                                 ></div>
                                               </div>
-                                              <span class="w-28 shrink-0 text-right text-[11px] tabular-nums text-zinc-400"
-                                                >{fighter.hp.toLocaleString('en-US')} / {fighter.max_hp.toLocaleString('en-US')}</span
-                                              >
                                             </div>
                                             <div class="flex items-center gap-2">
                                               <span class="w-6 shrink-0 text-[10px] font-semibold tracking-wide text-sky-400">MP</span>
@@ -722,9 +501,6 @@
                                                   style={`width: ${poolPercent(fighter.mana, fighter.max_mana)}%`}
                                                 ></div>
                                               </div>
-                                              <span class="w-28 shrink-0 text-right text-[11px] tabular-nums text-zinc-400"
-                                                >{fighter.mana.toLocaleString('en-US')} / {fighter.max_mana.toLocaleString('en-US')}</span
-                                              >
                                             </div>
                                           </div>
                                         </td>
@@ -735,7 +511,7 @@
                                           {#if fighter.outcome}
                                             <Badge tone={OUTCOME_TONES[fighter.outcome]}>{OUTCOME_LABELS[fighter.outcome]}</Badge>
                                           {:else}
-                                            <span class="text-xs text-zinc-600">—</span>
+                                            <span class="text-xs text-zinc-500">None</span>
                                           {/if}
                                         </td>
                                         <td class="{td} text-right tabular-nums text-zinc-300"
@@ -779,7 +555,7 @@
                           {:else}
                             <div class="mt-3 overflow-hidden rounded-xl ring-1 ring-zinc-800/60">
                               {#if actionsLoading && !actions.length}
-                                <p class="py-8 text-center text-xs text-zinc-500">Loading the battle log…</p>
+                                <p class="py-8 text-center text-xs text-zinc-500">Loading the battle logâ€¦</p>
                               {:else if !actions.length}
                                 <p class="py-8 text-center text-xs text-zinc-500">Nobody has taken a turn in this round yet.</p>
                               {:else}
@@ -811,10 +587,10 @@
                                             </div>
                                           </td>
                                           <td class="{td} min-w-[22rem] text-xs leading-relaxed text-zinc-300">
-                                            <div class="space-y-0.5">{@html renderMarkdown(action.action)}</div>
+                                            <div class="space-y-0.5">{@html renderMarkdown(action.action || '—')}</div>
                                           </td>
                                           <td class="{td} text-right tabular-nums text-zinc-300">
-                                            {action.damage ? action.damage.toLocaleString('en-US') : '—'}
+                                            {action.damage ? action.damage.toLocaleString('en-US') : 'â€”'}
                                           </td>
                                           <td class={td}>
                                             {#if action.rejected}
@@ -918,21 +694,6 @@
   </div>
 </div>
 
-<ConfirmModal
-  show={Boolean(stopTarget)}
-  title="Finalize round #{stopTarget?.number}?"
-  confirmLabel="Finalize round"
-  busyLabel="Finalizing…"
-  busy={stopping}
-  onConfirm={stopRound}
-  onClose={() => (stopTarget = null)}
->
-  <p>
-    The round is marked finished, its rewards are paid to the fighters, and its channel is told the round is over. Nobody can take a turn in
-    it afterwards; starting a new round is a separate step.
-  </p>
-</ConfirmModal>
-
 <Modal show={Boolean(detailTarget)} wide onClose={() => (detailTarget = null)}>
   {#if detailTarget}
     {@const lines = rewardLines(detailTarget.reward_metadata)}
@@ -1025,7 +786,7 @@
                         ? 'text-amber-400'
                         : 'text-zinc-200'}"
                   >
-                    {line.kind === 'penalty' ? '−' : line.kind === 'cap' ? '→' : '+'}{line.amount.toLocaleString('en-US')}
+                    {line.kind === 'penalty' ? 'âˆ’' : line.kind === 'cap' ? 'â†’' : '+'}{line.amount.toLocaleString('en-US')}
                   </span>
                 </div>
               {/each}
@@ -1071,7 +832,7 @@
   show={Boolean(reviveTarget)}
   title="Force resurrect"
   confirmLabel="Resurrect"
-  busyLabel="Resurrecting…"
+  busyLabel="Resurrectingâ€¦"
   icon={HeartPulse}
   tone="primary"
   busy={reviving}
@@ -1084,98 +845,4 @@
   </p>
 </ConfirmModal>
 
-<Modal show={startOpen} wide onClose={() => (startOpen = false)}>
-  <div class="flex items-start justify-between gap-3">
-    <div>
-      <p class="font-display text-base font-bold text-zinc-100">Start a tournament</p>
-      <p class="mt-1 text-xs leading-relaxed text-zinc-500">
-        Pick the sixteen members of the round of 16, in eight pairs. Every later stage is paired from the winners by itself.
-      </p>
-    </div>
-    <Button variant="ghost" size="icon" onclick={() => (startOpen = false)} aria-label="Close" title="Close">
-      <X class="h-4 w-4" />
-    </Button>
-  </div>
-
-  <div class="mt-4 max-h-[60vh] overflow-y-auto pr-1">
-    <div class="grid gap-2 sm:grid-cols-2">
-      {#each pairs as pair, index (index)}
-        <div class="rounded-xl bg-zinc-800/30 p-2 ring-1 ring-zinc-800/60">
-          <p class="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Pair {index + 1}</p>
-          <div class="space-y-1.5">
-            <Select
-              bind:value={pair.first}
-              options={playerOptions}
-              placeholder="First fighter"
-              label={`Pair ${index + 1} first fighter`}
-              class="w-full"
-            />
-            <Select
-              bind:value={pair.second}
-              options={playerOptions}
-              placeholder="Second fighter"
-              label={`Pair ${index + 1} second fighter`}
-              class="w-full"
-            />
-          </div>
-        </div>
-      {/each}
-    </div>
-  </div>
-
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800/60 pt-4">
-    <p class="text-[11px] {tournamentConsistent ? 'text-emerald-400' : 'text-zinc-500'}">
-      {tournamentConsistent ? 'Sixteen different members are picked.' : 'Pick sixteen different members to open the bracket.'}
-    </p>
-    <div class="flex items-center gap-2">
-      <Button variant="ghost" size="sm" onclick={() => (startOpen = false)}>Cancel</Button>
-      <Button variant="primary" size="sm" disabled={!tournamentConsistent || startingTournament} onclick={startTournament}>
-        {startingTournament ? 'Starting…' : 'Start tournament'}
-      </Button>
-    </div>
-  </div>
-</Modal>
-
-<Modal show={deciding && Boolean(decideTarget)} onClose={() => ((deciding = false), (decideTarget = null))}>
-  {#if decideTarget}
-    <div class="flex items-start justify-between gap-3">
-      <div>
-        <p class="font-display text-base font-bold text-zinc-100">Decide round #{decideTarget.round.number}</p>
-        <p class="mt-1 text-xs leading-relaxed text-zinc-500">
-          The round ended without a winner. Pick who won it; the reward and the bracket follow the decision.
-        </p>
-      </div>
-      <Button variant="ghost" size="icon" onclick={() => ((deciding = false), (decideTarget = null))} aria-label="Close" title="Close">
-        <X class="h-4 w-4" />
-      </Button>
-    </div>
-
-    <div class="mt-4 space-y-2">
-      {#each decideTarget.players as fighter (fighter.id)}
-        <button
-          type="button"
-          class="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-zinc-800/30 px-3 py-2 text-left outline-none ring-1 ring-zinc-800/60 transition-colors hover:bg-zinc-800/60 focus-visible:ring-2 focus-visible:ring-blue-500/50 disabled:opacity-50"
-          disabled={resultBusy}
-          onclick={() => decide(fighter.player_id)}
-        >
-          <span class="flex min-w-0 items-center gap-2.5">
-            <Avatar src={fighter.avatar_url} name={fighter.name} id={fighter.user_id} size="sm" />
-            <span class="min-w-0">
-              <span class="block truncate text-xs font-semibold text-zinc-100">{fighter.name}</span>
-              <span class="block text-[11px] text-zinc-500">
-                {fighter.outcome === 'win' ? 'Marked winner' : fighter.outcome === 'lose' ? 'Marked loser' : 'No result yet'}
-              </span>
-            </span>
-          </span>
-          <Badge tone="success">Winner</Badge>
-        </button>
-      {/each}
-    </div>
-
-    {#if !decidingTournament}
-      <div class="mt-3 border-t border-zinc-800/60 pt-3">
-        <Button variant="ghost" size="sm" disabled={resultBusy} onclick={() => decide(null)}>Declare a draw</Button>
-      </div>
-    {/if}
-  {/if}
-</Modal>
+<FinalizeRoundModal {guildId} round={finalizeTarget} onClose={() => (finalizeTarget = null)} onDone={refreshAfterFinalize} />
