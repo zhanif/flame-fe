@@ -727,6 +727,29 @@ export interface InvasionPlayerStatWeight {
   accuracy?: number;
 }
 
+/** Everything a system player is besides its stats, kept in one jsonb: the kind of fight it stands in for,
+ *  the guild's rank it belongs to, the quotes it speaks when a round opens, how it behaves, and the colour
+ *  of its card. A member carries none. */
+export interface InvasionSystemMeta {
+  kind: InvasionSystemKind;
+  rank_id: string | null;
+  /** One is picked at random per round it opens. */
+  quotes: string[];
+  /** A free description of how it should act, for a future boss AI. */
+  personality: string | null;
+  /** The embed colour of its card as `#RRGGBB`, or null to keep the module's own colour. */
+  color: string | null;
+}
+
+/** The system player fields the dashboard sends. Every one is optional so a save only changes what it has. */
+export interface InvasionSystemMetaInput {
+  kind?: InvasionSystemKind;
+  rank_id?: string | null;
+  quotes?: string[];
+  personality?: string | null;
+  color?: string | null;
+}
+
 /** A row of the invasion player table. A user only exists after `/invasion register`. */
 export interface InvasionPlayer {
   id: string;
@@ -734,8 +757,7 @@ export interface InvasionPlayer {
   name: string;
   avatar_url: string | null;
   type: InvasionPlayerType;
-  system_kind: InvasionSystemKind | null;
-  system_rank_id: string | null;
+  system_meta: InvasionSystemMeta | null;
   coins: number;
   level: number;
   guild_level: number | null;
@@ -744,7 +766,8 @@ export interface InvasionPlayer {
   created_at: string;
 }
 
-export type InvasionTransactionType = 'purchase' | 'sale' | 'reward' | 'refund' | 'admin' | 'grant' | 'upgrade' | 'claim';
+export type InvasionTransactionType =
+  'purchase' | 'sale' | 'reward' | 'refund' | 'mod_grant' | 'mod_revoke' | 'grant' | 'upgrade' | 'claim';
 
 export type InvasionRoundType =
   | 'raid'
@@ -988,6 +1011,15 @@ export interface InvasionTournament {
   rounds: InvasionTournamentRound[];
 }
 
+/** The outcome of one advance: the stage it closed, the stage it opened, the rounds it created (none when
+ *  it closed the event) and the champion's name when it did. */
+export interface InvasionTournamentAdvance {
+  stage: InvasionTournamentStage;
+  next: InvasionTournamentStage | null;
+  round_ids: string[];
+  winner_name: string | null;
+}
+
 /** One tournament event as the list table reads it, without its rounds. */
 export interface InvasionTournamentRow {
   id: string;
@@ -1009,7 +1041,7 @@ export interface InvasionConfig {
   player_level_roles: InvasionPlayerLevelRole[];
   player_level_stats: InvasionPlayerLevelStat[];
   participant_role_id: string | null;
-  freeze_transactions: boolean;
+  freeze_shop: boolean;
   /** Keeps a banner with the registration and shop doors in a running raid's channel, reposted after three
    *  minutes without a message. */
   sticky_message: boolean;
@@ -1541,8 +1573,7 @@ export const api = {
         name: string;
         level: number;
         stat_weight: InvasionPlayerStatWeight;
-        system_kind?: InvasionSystemKind;
-        system_rank_id?: string | null;
+        system_meta?: InvasionSystemMetaInput;
       },
     ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
     updateSystemPlayer: (
@@ -1552,8 +1583,7 @@ export const api = {
         name: string;
         level: number;
         stat_weight: InvasionPlayerStatWeight;
-        system_kind?: InvasionSystemKind;
-        system_rank_id?: string | null;
+        system_meta?: InvasionSystemMetaInput;
       },
     ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}`, 'PUT', input),
     systemRanks: (guildId: string) => apiCall<{ ranks: InvasionSystemRank[] }>(`/guilds/${guildId}/m/invasion/players/meta/system-ranks`),
@@ -1613,6 +1643,8 @@ export const api = {
       apiCall<{ tournament: InvasionTournament | null }>(`/guilds/${guildId}/m/invasion/rounds/tournaments/${id}`),
     startTournament: (guildId: string, stage: InvasionTournamentStage, pairs: { first: string; second: string }[], thread?: boolean) =>
       apiCall<{ id: string }>(`/guilds/${guildId}/m/invasion/rounds/tournament`, 'POST', { stage, pairs, thread }),
+    advanceTournament: (guildId: string, thread?: boolean) =>
+      apiCall<{ advance: InvasionTournamentAdvance }>(`/guilds/${guildId}/m/invasion/rounds/tournament/advance`, 'POST', { thread }),
     setRoundResult: (guildId: string, id: string, winnerPlayerId: string | null) =>
       apiCall<{ number: number }>(`/guilds/${guildId}/m/invasion/rounds/${id}/result`, 'POST', {
         winner_player_id: winnerPlayerId,

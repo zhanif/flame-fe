@@ -11,6 +11,8 @@
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import SegmentedControl from '$lib/components/SegmentedControl.svelte';
   import Select from '$lib/components/Select.svelte';
+  import Textarea from '$lib/components/Textarea.svelte';
+  import ColorField from '$lib/components/ColorField.svelte';
   import FinalizeRoundModal from '$lib/modules/invasion/rounds/FinalizeRoundModal.svelte';
   import PlayersTableSkeleton from '$lib/modules/invasion/players/PlayersTableSkeleton.svelte';
   import { itemLabel } from '$lib/modules/invasion/items/item-label';
@@ -29,6 +31,7 @@
     InvasionRoundType,
     InvasionSystemKind,
     InvasionSystemRank,
+    InvasionSystemMetaInput,
   } from '$lib/api/endpoints';
   import { pageTone } from '$lib/nav';
   import { label, td, th, toneText, type Tone } from '$lib/ui';
@@ -91,6 +94,9 @@
   const MAX_GRANT = 99;
   const MAX_COIN_ADJUST = 2_147_483_647;
   const MAX_REASON = 300;
+  const MAX_QUOTES = 10;
+  const MAX_QUOTE_LENGTH = 200;
+  const MAX_PERSONALITY = 60;
 
   const COIN_DIRECTIONS = [
     { id: 'give', label: 'Give' },
@@ -144,7 +150,7 @@
   ];
 
   const kindOf = (player: InvasionPlayer) =>
-    KIND_OPTIONS.find(option => option.value === (player.system_kind ?? 'raid')) ?? KIND_OPTIONS[3];
+    KIND_OPTIONS.find(option => option.value === (player.system_meta?.kind ?? 'raid')) ?? KIND_OPTIONS[3];
 
   // The selected player keeps the page tone; the compared ones cycle through a fixed palette so every
   // line on the radar and every value in the comparison keeps the same color.
@@ -234,6 +240,9 @@
   let botLevel = $state('1');
   let botKind = $state<InvasionSystemKind>('raid');
   let botRankId = $state('');
+  let botQuotes = $state('');
+  let botPersonality = $state('');
+  let botColor = $state('');
   let systemRanks = $state<InvasionSystemRank[]>([]);
   let ranksLoaded = false;
   let botWeights = $state<Record<StatKey, string>>(defaultWeights());
@@ -313,6 +322,15 @@
   );
 
   const botLevelValid = $derived(Number(botLevel) >= 1 && Number(botLevel) <= MAX_LEVEL);
+  // One quote per line. Blank lines are dropped, so a trailing newline never fails the form.
+  const botQuoteLines = $derived(
+    botQuotes
+      .split('\n')
+      .map(line => line.trim())
+      .filter(Boolean),
+  );
+  const botQuotesValid = $derived(botQuoteLines.length <= MAX_QUOTES && botQuoteLines.every(line => line.length <= MAX_QUOTE_LENGTH));
+  const botPersonalityValid = $derived(botPersonality.length <= MAX_PERSONALITY);
   const botWeightsValid = $derived(
     STAT_FIELDS.every(field => {
       const text = botWeights[field.key];
@@ -562,6 +580,9 @@
     botLevel = '1';
     botKind = 'raid';
     botRankId = '';
+    botQuotes = '';
+    botPersonality = '';
+    botColor = '';
     botWeights = defaultWeights();
     adding = true;
     void ensureRanks();
@@ -580,8 +601,11 @@
     panelParam.value = 'editor';
     botName = player.name;
     botLevel = String(player.level);
-    botKind = player.system_kind ?? 'raid';
-    botRankId = player.system_rank_id ?? '';
+    botKind = player.system_meta?.kind ?? 'raid';
+    botRankId = player.system_meta?.rank_id ?? '';
+    botQuotes = (player.system_meta?.quotes ?? []).join('\n');
+    botPersonality = player.system_meta?.personality ?? '';
+    botColor = player.system_meta?.color ?? '';
     botWeights = {
       hp: String(weightOf(player, 'hp')),
       mana: String(weightOf(player, 'mana')),
@@ -610,12 +634,18 @@
         const text = botWeights[field.key];
         stat_weight[field.key] = text === '' ? 100 : Number(text);
       }
+      const system_meta: InvasionSystemMetaInput = {
+        kind: botKind,
+        rank_id: botRankId || null,
+        quotes: botQuoteLines,
+        personality: botPersonality.trim() || null,
+        color: botColor || null,
+      };
       const input = {
         name: botName.trim(),
         level: Number(botLevel),
         stat_weight,
-        system_kind: botKind,
-        system_rank_id: botRankId || null,
+        system_meta,
       };
       const saved = editing
         ? await api.invasion.updateSystemPlayer(guildId, editing.id, input)
@@ -851,6 +881,45 @@
     </div>
     <div class="border-t border-zinc-800/40 pt-3">
       <div class="flex items-baseline justify-between gap-2">
+        <span class="text-xs font-semibold text-zinc-200">Voice & card</span>
+        <span class="text-[11px] text-zinc-500">What it says, how it acts and its colour</span>
+      </div>
+      <div class="mt-2 grid gap-4 sm:grid-cols-2">
+        <div class="sm:col-span-2">
+          <span class={label}
+            >Quotes <span class="font-normal normal-case tracking-normal text-zinc-500">(one per line, max {MAX_QUOTES})</span></span
+          >
+          <Textarea
+            bind:value={botQuotes}
+            rows={3}
+            placeholder="What it says when a round against it opens"
+            aria-label="System player quotes"
+            disabled={saving}
+          />
+          {#if !botQuotesValid}
+            <p class="mt-1.5 text-[11px] text-red-400">Up to {MAX_QUOTES} quotes of {MAX_QUOTE_LENGTH} characters each.</p>
+          {/if}
+        </div>
+        <div>
+          <span class={label}>Personality</span>
+          <Input
+            bind:value={botPersonality}
+            maxlength={MAX_PERSONALITY}
+            placeholder="How it should behave"
+            aria-label="System player personality"
+            disabled={saving}
+          />
+          {#if !botPersonalityValid}
+            <p class="mt-1.5 text-[11px] text-red-400">Up to {MAX_PERSONALITY} characters.</p>
+          {/if}
+        </div>
+        <div>
+          <ColorField bind:value={botColor} label="Card colour" optional disabled={saving} />
+        </div>
+      </div>
+    </div>
+    <div class="border-t border-zinc-800/40 pt-3">
+      <div class="flex items-baseline justify-between gap-2">
         <span class="text-xs font-semibold text-zinc-200">Stat weight</span>
         <span class="text-[11px] text-zinc-500">% of the level's stats</span>
       </div>
@@ -881,7 +950,10 @@
 
   <div class="mt-5 flex justify-end gap-2">
     <Button variant="ghost" onclick={closeForm} disabled={saving}>Cancel</Button>
-    <Button variant="primary" onclick={savePlayer} disabled={saving || !botName.trim() || !botLevelValid || !botWeightsValid}
+    <Button
+      variant="primary"
+      onclick={savePlayer}
+      disabled={saving || !botName.trim() || !botLevelValid || !botWeightsValid || !botQuotesValid || !botPersonalityValid}
       >{saving ? 'Saving…' : formTarget ? 'Save changes' : 'Add player'}</Button
     >
   </div>

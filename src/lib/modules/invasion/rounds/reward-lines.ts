@@ -26,7 +26,7 @@ export function rewardLines(meta: InvasionRewardMetadata): RewardLine[] {
     const { gear1, gear2, gear3 } = meta.gear_breakdown;
     if (gear1 > 0) lines.push({ label: 'Damage band 0–100 (30x)', amount: whole(gear1), kind: 'gain' });
     if (gear2 > 0) lines.push({ label: 'Damage band 100–500 (5x)', amount: whole(gear2), kind: 'gain' });
-    if (gear3 > 0) lines.push({ label: 'Damage band 500+ (0.025x)', amount: whole(gear3), kind: 'gain' });
+    if (gear3 > 0) lines.push({ label: 'Damage band 500+ (0.05x)', amount: whole(gear3), kind: 'gain' });
   } else if (meta.base_calc) {
     lines.push({
       label: meta.reward_type === 'mission' ? `Mission reward${meta.mission_rank ? ` (${meta.mission_rank})` : ''}` : 'Base reward',

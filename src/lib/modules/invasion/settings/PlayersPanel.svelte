@@ -179,7 +179,7 @@
         player_level_roles: levellingMode === 'schema' ? levelRoles : [],
         player_level_stats: stats,
         participant_role_id: config.participant_role_id,
-        freeze_transactions: config.freeze_transactions,
+        freeze_shop: config.freeze_shop,
         alias_threshold: config.alias_threshold,
         punish_chance: config.punish_chance,
       });

@@ -15,7 +15,7 @@
   import { onMount, untrack } from 'svelte';
 
   // Where rounds live (tagged forum threads, or one channel), the tag that marks a round, the participant
-  // role, and the economy freeze. The levelling and starting-coins settings live on their own panels.
+  // role, and the shop freeze. The levelling and starting-coins settings live on their own panels.
   let {
     guildId,
     config,
@@ -37,7 +37,7 @@
   let channelId = $state(untrack(() => config.channel_id ?? ''));
   let activeTagId = $state(untrack(() => config.active_tag_id ?? ''));
   let participant = $state(untrack(() => config.participant_role_id ?? ''));
-  let freeze = $state(untrack(() => config.freeze_transactions));
+  let freeze = $state(untrack(() => config.freeze_shop));
   let sticky = $state(untrack(() => config.sticky_message));
 
   const forumTags = $derived(channels.find(c => c.id === channelId)?.tags ?? []);
@@ -48,7 +48,7 @@
       channelId !== (config.channel_id ?? '') ||
       activeTagId !== (config.active_tag_id ?? '') ||
       participant !== (config.participant_role_id ?? '') ||
-      freeze !== config.freeze_transactions ||
+      freeze !== config.freeze_shop ||
       sticky !== config.sticky_message,
   );
 
@@ -83,7 +83,7 @@
         player_levelling_mode: config.player_levelling_mode,
         player_level_roles: config.player_level_roles,
         participant_role_id: participant || null,
-        freeze_transactions: freeze,
+        freeze_shop: freeze,
         sticky_message: sticky,
         alias_threshold: config.alias_threshold,
         punish_chance: config.punish_chance,
@@ -154,12 +154,12 @@
       <RoleSelect {roles} bind:value={participant} none="No role" label="Participant role" manageable disabled={!isAdmin} />
     </SettingRow>
     <SettingRow
-      title="Freeze all transactions"
-      hint="Stops every coin and item change: shop purchases, battle rewards and the rest. Turning it on pauses the economy without losing anything, and refuses registration while starting coins are above 0."
+      title="Freeze the shop"
+      hint="Stops every purchase, sale and upgrade. Rewards, loot, registration and a moderator's grants keep working. Turning it on pauses the shop without losing anything."
       variant="caption"
     >
       <div class="sm:flex sm:justify-end">
-        <Toggle on={freeze} disabled={!isAdmin} label="Freeze all transactions" onclick={() => (freeze = !freeze)} />
+        <Toggle on={freeze} disabled={!isAdmin} label="Freeze the shop" onclick={() => (freeze = !freeze)} />
       </div>
     </SettingRow>
     <SettingRow

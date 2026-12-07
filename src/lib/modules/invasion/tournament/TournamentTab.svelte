@@ -93,6 +93,12 @@
   let decideTarget = $state<InvasionRoundRoster | null>(null);
   let resultBusy = $state(false);
 
+  // Advancing is a deliberate click: the next stage opens only when every duel of the current one is
+  // decided, and a final is the one stage that asks where it is fought.
+  let advancing = $state(false);
+  let advanceOpen = $state(false);
+  let advanceThread = $state(true);
+
   let exporting = $state(false);
   let bracketView: TournamentBracket | undefined = $state();
   let view = $state<'rounds' | 'preview'>('preview');
@@ -163,6 +169,48 @@
   });
   const playerOptions = $derived(tournamentPlayers.map(player => ({ value: player.id, label: player.name })));
   const decidingTournament = $derived(Boolean(decideTarget?.round.type.startsWith('tournament_')));
+
+  // A stage leaves only when all of its duels are finished and decided; the button and the server both check.
+  const currentStageRounds = $derived((bracket?.rounds ?? []).filter(round => round.stage === bracket?.stage));
+  const advanceReady = $derived(
+    currentStageRounds.length > 0 && currentStageRounds.every(round => round.status === 'finished' && round.winner_player_id),
+  );
+  const nextStage = $derived(
+    bracket
+      ? ((INVASION_TOURNAMENT_STAGES[INVASION_TOURNAMENT_STAGES.indexOf(bracket.stage) + 1] ?? null) as InvasionTournamentStage | null)
+      : null,
+  );
+
+  function openAdvance() {
+    if (!advanceReady || advancing) return;
+    if (nextStage === 'final') {
+      advanceThread = true;
+      advanceOpen = true;
+      return;
+    }
+    void advance();
+  }
+
+  async function advance(thread?: boolean) {
+    if (advancing) return;
+    advancing = true;
+    try {
+      const { advance: result } = await api.invasion.advanceTournament(guildId, thread);
+      advanceOpen = false;
+      if (result.next) {
+        const label = STAGE_LABELS[result.next];
+        toast('success', `${label} opened`, `${result.round_ids.length} ${result.round_ids.length === 1 ? 'duel' : 'duels'} are now live.`);
+      } else {
+        toast('success', 'Tournament finished', `${result.winner_name ?? 'No winner'} takes the title.`);
+      }
+      await load();
+      if (openId) await loadBracket(openId);
+    } catch (e: any) {
+      toast('error', e.message);
+    } finally {
+      advancing = false;
+    }
+  }
 
   // Results the bracket is still waiting for: a finished duel nobody won yet needs a moderator's decision.
   const undecided = $derived(
@@ -409,6 +457,30 @@
                               <div class="flex flex-wrap items-center justify-between gap-2">
                                 <Tabs bind:value={view} tabs={VIEW_TABS} />
                                 <div class="flex flex-wrap items-center justify-end gap-2">
+                                  {#if isAdmin && bracket.status === 'started'}
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      disabled={!advanceReady || advancing}
+                                      onclick={openAdvance}
+                                      title={advanceReady
+                                        ? nextStage === 'final'
+                                          ? 'Open the final and choose where it is fought'
+                                          : nextStage
+                                            ? `Open the ${STAGE_LABELS[nextStage]}`
+                                            : 'Crown the champion and close the tournament'
+                                        : 'Every duel of this stage must be finished with a winner first'}
+                                    >
+                                      <Trophy class="h-3.5 w-3.5" />
+                                      {advancing
+                                        ? 'Advancing…'
+                                        : nextStage
+                                          ? nextStage === 'final'
+                                            ? 'Open the final'
+                                            : `Advance to ${STAGE_LABELS[nextStage]}`
+                                          : 'Finish tournament'}
+                                    </Button>
+                                  {/if}
                                   {#if isAdmin && undecided.length}
                                     {#each undecided as round (round.id)}
                                       <Button
@@ -529,7 +601,7 @@
                       <p class="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
                         {filtering
                           ? 'Try another state or stage.'
-                          : 'An event can open at the round of 16, the quarterfinals, the semifinals or the final; after that the winners are paired by themselves.'}
+                          : 'An event can open at the round of 16, the quarterfinals, the semifinals or the final; a moderator advances to the next stage once every duel is decided.'}
                       </p>
                     </td>
                   </tr>
@@ -594,7 +666,8 @@
     <div>
       <p class="font-display text-base font-bold text-zinc-100">Start a tournament</p>
       <p class="mt-1 text-xs leading-relaxed text-zinc-500">
-        Pick the stage the event opens at and its pairs. Every later stage is paired from the winners by itself.
+        Pick the stage the event opens at and its pairs. Every later stage opens when a moderator advances, once every duel of the current
+        stage is decided.
       </p>
     </div>
     <Button variant="ghost" size="icon" onclick={() => (startOpen = false)} aria-label="Close" title="Close">
@@ -736,4 +809,54 @@
       </div>
     {/if}
   {/if}
+</Modal>
+
+<Modal show={advanceOpen} onClose={() => (advanceOpen = false)}>
+  <div class="flex items-start justify-between gap-3">
+    <div>
+      <p class="font-display text-base font-bold text-zinc-100">Open the final</p>
+      <p class="mt-1 text-xs leading-relaxed text-zinc-500">
+        Every semifinal is decided. Pick where the last duel is fought; the champion is crowned after it.
+      </p>
+    </div>
+    <Button variant="ghost" size="icon" onclick={() => (advanceOpen = false)} aria-label="Close" title="Close">
+      <X class="h-4 w-4" />
+    </Button>
+  </div>
+
+  <div class="mt-4 grid gap-2 sm:grid-cols-2">
+    <button
+      type="button"
+      class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/50 {!advanceThread
+        ? 'bg-blue-500/10 ring-2 ring-blue-500/70'
+        : 'bg-zinc-800/30 ring-1 ring-zinc-800/60 hover:bg-zinc-800/60'}"
+      onclick={() => (advanceThread = false)}
+    >
+      <MessagesSquare class="h-4 w-4 shrink-0 text-zinc-400" />
+      <span class="min-w-0">
+        <span class="block text-xs font-semibold text-zinc-100">Invasion channel</span>
+        <span class="block text-[11px] leading-relaxed text-zinc-500">Only when the channel is free.</span>
+      </span>
+    </button>
+    <button
+      type="button"
+      class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500/50 {advanceThread
+        ? 'bg-blue-500/10 ring-2 ring-blue-500/70'
+        : 'bg-zinc-800/30 ring-1 ring-zinc-800/60 hover:bg-zinc-800/60'}"
+      onclick={() => (advanceThread = true)}
+    >
+      <Hash class="h-4 w-4 shrink-0 text-zinc-400" />
+      <span class="min-w-0">
+        <span class="block text-xs font-semibold text-zinc-100">Own thread</span>
+        <span class="block text-[11px] leading-relaxed text-zinc-500">Always works, even while the channel is busy.</span>
+      </span>
+    </button>
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-zinc-800/60 pt-4">
+    <Button variant="ghost" size="sm" onclick={() => (advanceOpen = false)}>Cancel</Button>
+    <Button variant="primary" size="sm" disabled={advancing} onclick={() => advance(advanceThread)}>
+      {advancing ? 'Opening…' : 'Open the final'}
+    </Button>
+  </div>
 </Modal>

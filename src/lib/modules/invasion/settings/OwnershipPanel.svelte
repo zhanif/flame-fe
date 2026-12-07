@@ -40,7 +40,7 @@
         player_levelling_mode: config.player_levelling_mode,
         player_level_roles: config.player_level_roles,
         participant_role_id: config.participant_role_id,
-        freeze_transactions: config.freeze_transactions,
+        freeze_shop: config.freeze_shop,
         starting_coins: Number(startingCoins) || 0,
         alias_threshold: config.alias_threshold,
         punish_chance: config.punish_chance,

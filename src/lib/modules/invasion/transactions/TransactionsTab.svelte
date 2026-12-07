@@ -21,7 +21,7 @@
   import { untrack } from 'svelte';
 
   // The coin and item history of the invasion. Each row is one movement: a purchase, a sale, a reward,
-  // a refund or an item an admin granted. It is read-only, and the search matches the item snapshot or
+  // a refund or an item a moderator granted. It is read-only, and the search matches the item snapshot or
   // the player's stored name, so a page stays findable after an item is renamed or removed.
   let { guildId }: { guildId: string } = $props();
 
@@ -30,7 +30,8 @@
     sale: 'Sale',
     reward: 'Reward',
     refund: 'Refund',
-    admin: 'Admin grant',
+    mod_grant: 'Mod grant',
+    mod_revoke: 'Mod revoke',
     grant: 'Grant',
     upgrade: 'Upgrade',
     claim: 'Claim',
@@ -40,7 +41,8 @@
     sale: 'success',
     reward: 'accent',
     refund: 'warning',
-    admin: 'brand',
+    mod_grant: 'brand',
+    mod_revoke: 'warning',
     grant: 'neutral',
     upgrade: 'info',
     claim: 'accent',
@@ -146,7 +148,8 @@
     sale: 'Sold back to the shop.',
     reward: 'Won from a round.',
     refund: 'Returned by the shop.',
-    admin: 'Changed by hand in the dashboard.',
+    mod_grant: 'Given by a moderator from the dashboard.',
+    mod_revoke: 'Taken back by a moderator from the dashboard.',
     grant: 'Granted by an admin.',
     upgrade: 'An item was improved to a higher level.',
     claim: 'An evolved item was bought and consumed its predecessor.',
@@ -256,7 +259,7 @@
                       <p class="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
                         {filtering
                           ? 'Try another item, player or type.'
-                          : 'Coins and items move when players play rounds, and when an admin grants an item.'}
+                          : 'Coins and items move when players play rounds, and when a moderator grants an item.'}
                       </p>
                     </td>
                   </tr>
