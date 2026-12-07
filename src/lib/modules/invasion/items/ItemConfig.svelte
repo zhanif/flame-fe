@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
   import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
@@ -12,6 +12,7 @@
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import Select from '$lib/components/Select.svelte';
   import SettingRow from '$lib/components/SettingRow.svelte';
+  import UploadField from '$lib/components/UploadField.svelte';
   import { api } from '$lib/api/endpoints';
   import type {
     InvasionAffinity,
@@ -53,7 +54,6 @@
     Flame,
     Gauge,
     Gift,
-    ImageUp,
     Layers,
     Pencil,
     Plus,
@@ -66,7 +66,6 @@
     Sparkles,
     Timer,
     Trash2,
-    X,
     Zap,
   } from '@lucide/svelte';
   import type { Component } from 'svelte';
@@ -381,6 +380,7 @@
         name: definitionName,
         disabled: field === 'discord_disabled',
         image: dataUrl,
+        previous: emoji[field],
       });
       emoji[field] = result.mention;
       let kept = false;
@@ -471,6 +471,7 @@
         name: target.key,
         disabled: effectUploadDisabled,
         image: dataUrl,
+        previous: effectUploadDisabled ? target.emoji.discord_disabled : target.emoji.discord,
       });
       await api.invasion.updateEffectEmoji(guildId, target.key, { [field]: uploaded.mention });
       effectUploadKey = null;
@@ -711,56 +712,22 @@
       <span class={label}>Emoji (off)</span>
       <Input bind:value={emoji.raw_disabled} maxlength={64} placeholder="Fill the emoji" aria-label="Emoji disabled" />
     </div>
-    {@render discordField('discord', 'Discord emoji')}
-    {@render discordField('discord_disabled', 'Discord emoji (off)')}
-  </div>
-{/snippet}
-
-{#snippet uploadZone(value: string, options: { title: string; hint: string; disabled?: boolean; open: () => void; clear?: () => void })}
-  <div class="flex items-center gap-2">
-    <button
-      type="button"
-      class="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-dashed border-zinc-700 bg-zinc-950/40 px-2 text-left transition hover:border-orange-500/50 hover:bg-orange-500/5 disabled:cursor-not-allowed disabled:opacity-60"
-      onclick={options.open}
-      disabled={options.disabled}
-      title={options.hint}
-      aria-label={options.title}
-    >
-      <span class="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-zinc-800/70">
-        {#if value}
-          <Emoji emoji={{ raw: null, discord: value }} size="h-4 w-4" />
-        {:else}
-          <ImageUp class="h-3.5 w-3.5 text-zinc-500 transition group-hover:text-orange-400" />
-        {/if}
-      </span>
-      <span class="min-w-0 flex-1 truncate text-xs {value ? 'text-zinc-300' : 'text-zinc-500 transition group-hover:text-zinc-300'}"
-        >{value || 'Upload an image'}</span
-      >
-      <span
-        class="flex h-5 shrink-0 items-center gap-1 rounded-md bg-zinc-800/70 px-1.5 text-[10px] font-semibold text-zinc-400 transition group-hover:bg-orange-500/15 group-hover:text-orange-300"
-      >
-        <ImageUp class="h-3 w-3" />
-        {value ? 'Change' : 'Browse'}
-      </span>
-    </button>
-    {#if value && options.clear}
-      <Button variant="ghost" size="icon" onclick={options.clear} aria-label="Remove {options.title}" title="Remove">
-        <X class="h-3.5 w-3.5" />
-      </Button>
-    {/if}
-  </div>
-{/snippet}
-
-{#snippet discordField(field: 'discord' | 'discord_disabled', title: string)}
-  <div>
-    <span class={label}>{title}</span>
-    {@render uploadZone(emoji[field], {
-      title,
-      hint: definitionName ? 'Upload an image in a window, see it, then apply' : 'Name it first',
-      disabled: !definitionName,
-      open: () => openUpload(field),
-      clear: () => (emoji[field] = ''),
-    })}
+    <UploadField
+      label="Discord emoji"
+      value={emoji.discord}
+      hint={definitionName ? 'Upload an image in a window, see it, then apply' : 'Name it first'}
+      disabled={!definitionName}
+      onOpen={() => openUpload('discord')}
+      onClear={() => (emoji.discord = '')}
+    />
+    <UploadField
+      label="Discord emoji (off)"
+      value={emoji.discord_disabled}
+      hint={definitionName ? 'Upload an image in a window, see it, then apply' : 'Name it first'}
+      disabled={!definitionName}
+      onOpen={() => openUpload('discord_disabled')}
+      onClear={() => (emoji.discord_disabled = '')}
+    />
   </div>
 {/snippet}
 
@@ -1388,26 +1355,22 @@
                             </p>
 
                             <div class="mt-4 grid gap-4 sm:grid-cols-2">
-                              <div>
-                                <span class={label}>Discord emoji</span>
-                                {@render uploadZone(row.emoji.discord ?? '', {
-                                  title: `Discord emoji for ${row.name}`,
-                                  hint: 'Upload an image in a window, see it, then apply',
-                                  disabled: !isAdmin,
-                                  open: () => openEffectUpload(row.key, false),
-                                  clear: row.emoji.discord && isAdmin ? () => clearEffectEmoji(row.key, false) : undefined,
-                                })}
-                              </div>
-                              <div>
-                                <span class={label}>Discord emoji (off)</span>
-                                {@render uploadZone(row.emoji.discord_disabled ?? '', {
-                                  title: `Discord emoji (off) for ${row.name}`,
-                                  hint: 'Upload an image in a window, see it, then apply',
-                                  disabled: !isAdmin,
-                                  open: () => openEffectUpload(row.key, true),
-                                  clear: row.emoji.discord_disabled && isAdmin ? () => clearEffectEmoji(row.key, true) : undefined,
-                                })}
-                              </div>
+                              <UploadField
+                                label="Discord emoji"
+                                value={row.emoji.discord ?? ''}
+                                hint="Upload an image in a window, see it, then apply"
+                                disabled={!isAdmin}
+                                onOpen={() => openEffectUpload(row.key, false)}
+                                onClear={row.emoji.discord && isAdmin ? () => void clearEffectEmoji(row.key, false) : undefined}
+                              />
+                              <UploadField
+                                label="Discord emoji (off)"
+                                value={row.emoji.discord_disabled ?? ''}
+                                hint="Upload an image in a window, see it, then apply"
+                                disabled={!isAdmin}
+                                onOpen={() => openEffectUpload(row.key, true)}
+                                onClear={row.emoji.discord_disabled && isAdmin ? () => void clearEffectEmoji(row.key, true) : undefined}
+                              />
                             </div>
                             <p class="mt-1.5 text-xs text-zinc-500">
                               The icon this server shows for the effect in battle, registered on the bot as an application emoji named after

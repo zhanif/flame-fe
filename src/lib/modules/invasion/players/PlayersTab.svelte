@@ -5,6 +5,7 @@
   import Card from '$lib/components/Card.svelte';
   import Combobox from '$lib/components/Combobox.svelte';
   import ConfirmModal from '$lib/components/ConfirmModal.svelte';
+  import Emoji from '$lib/components/Emoji.svelte';
   import Input from '$lib/components/Input.svelte';
   import Pagination from '$lib/components/Pagination.svelte';
   import RadarChart from '$lib/components/RadarChart.svelte';
@@ -24,11 +25,12 @@
     InvasionPlayerItem,
     InvasionPlayerLevelStat,
     InvasionPlayerRound,
-    InvasionPlayerStatWeight,
+    InvasionPlayerStatData,
     InvasionPlayerType,
     InvasionRoundPlayerOutcome,
     InvasionRoundStatus,
     InvasionRoundType,
+    InvasionStatType,
     InvasionSystemKind,
     InvasionSystemRank,
     InvasionSystemMetaInput,
@@ -47,6 +49,7 @@
     Flag,
     GitCompareArrows,
     Info,
+    Package,
     PackageMinus,
     PackagePlus,
     Pencil,
@@ -90,6 +93,7 @@
 
   const MAX_LEVEL = 1000;
   const MAX_WEIGHT = 1000;
+  const MAX_STAT = 1_000_000_000;
   const MAX_COMPARE = 5;
   const MAX_GRANT = 99;
   const MAX_COIN_ADJUST = 2_147_483_647;
@@ -129,24 +133,34 @@
     lose: 'danger',
   };
 
-  const PLAYER_TYPE_OPTIONS = [
-    { value: 'user', label: 'Users' },
-    { value: 'system', label: 'System' },
+  // The player filter, two single choices kept in the address: which rows (a member or an opponent) and, for an
+  // opponent, the fight it stands in for. The dot carries the color its badge uses in the table.
+  const TYPE_FILTERS = [
+    { value: '', label: 'All' },
+    { value: 'user', label: 'Users', dot: 'bg-emerald-400' },
+    { value: 'system', label: 'System', dot: 'bg-orange-400' },
   ];
 
-  // A system player stands in for one of three fights. The tone and the badge are what the table shows,
+  // A system player stands in for one of four fights. The tone and the badge are what the table shows,
   // so a boss's kind reads at a glance.
   const KIND_OPTIONS: {
     value: InvasionSystemKind;
     label: string;
     hint: string;
-    tone: 'success' | 'warning' | 'info' | 'danger';
+    tone: 'brand' | 'warning' | 'info' | 'danger';
     dot: string;
   }[] = [
-    { value: 'mission', label: 'Mission', hint: 'A story opponent', tone: 'success', dot: 'bg-emerald-400' },
+    { value: 'mission', label: 'Mission', hint: 'A story opponent', tone: 'brand', dot: 'bg-orange-400' },
     { value: 'challenge', label: 'Challenge', hint: 'A harder duel', tone: 'warning', dot: 'bg-amber-400' },
     { value: 'training', label: 'Training', hint: 'A practice fight', tone: 'info', dot: 'bg-sky-400' },
     { value: 'raid', label: 'Raid', hint: 'A guild-wide boss', tone: 'danger', dot: 'bg-red-400' },
+  ];
+
+  const KIND_FILTERS = KIND_OPTIONS.map(option => ({ value: option.value as string, label: option.label, dot: option.dot }));
+
+  const STAT_TYPE_OPTIONS = [
+    { id: 'weight', label: 'Weight' },
+    { id: 'amount', label: 'Amount' },
   ];
 
   const kindOf = (player: InvasionPlayer) =>
@@ -176,14 +190,14 @@
 
   const exactNumber = (value: number) => Math.round(value).toLocaleString('en-US');
 
-  const defaultWeights = (): Record<StatKey, string> => ({
-    hp: '100',
-    mana: '100',
-    agility: '100',
-    attack: '100',
-    defense: '100',
-    stamina: '100',
-    accuracy: '100',
+  const defaultStats = (value: string): Record<StatKey, string> => ({
+    hp: value,
+    mana: value,
+    agility: value,
+    attack: value,
+    defense: value,
+    stamina: value,
+    accuracy: value,
   });
 
   const tone = pageTone();
@@ -199,11 +213,14 @@
   const pageParam = urlNumber('page', 1);
   const limitParam = urlNumber('limit', 10);
   const qParam = urlParam('q');
-  const typeParam = urlParam('type');
+  // Scoped to this tab: the rounds, items and transactions tabs keep their own `?type`, so a value left in the
+  // address by one is never read as a player type (and the API never sees a type it does not know).
+  const typeParam = urlParam('ptype');
+  const kindParam = urlParam('kind');
   const page = $derived(pageParam.value);
   const limit = $derived(limitParam.value);
   const search = $derived(qParam.value.trim());
-  const filtering = $derived(Boolean(qParam.value || typeParam.value));
+  const filtering = $derived(Boolean(qParam.value || typeParam.value || kindParam.value));
   let total = $state(0);
   let loaded = $state(false);
   let loading = $state(false);
@@ -229,8 +246,40 @@
 
   function clearFilters() {
     searchText = '';
-    router.setQuery({ q: null, type: null, page: null });
+    router.setQuery({ q: null, ptype: null, kind: null, page: null });
   }
+
+  // A member carries no kind, so narrowing the type to users drops it; switching back to everything starts from
+  // no kind rather than from one the user cannot see.
+  function setType(value: string) {
+    const patch: Record<string, string | null> = { ptype: value, page: null };
+    if (value === 'user') patch.kind = null;
+    router.setQuery(patch);
+  }
+
+  function setKind(value: string) {
+    router.setQuery({ kind: kindParam.value === value ? null : value, page: null });
+  }
+
+  // What the address is narrowing, shown beside the count so an applied filter remains visible once the sidebar
+  // gives way to the stats of an open player. Each chip removes its own filter.
+  const activeFilters = $derived.by(() => {
+    const chips: { key: string; label: string; dot?: string; clear: () => void }[] = [];
+    if (search)
+      chips.push({
+        key: 'q',
+        label: `"${search}"`,
+        clear: () => {
+          searchText = '';
+          router.setQuery({ q: null, page: null });
+        },
+      });
+    const type = TYPE_FILTERS.find(entry => entry.value === typeParam.value);
+    if (type) chips.push({ key: 'ptype', label: type.label, dot: type.dot, clear: () => setType('') });
+    const kind = KIND_OPTIONS.find(entry => entry.value === kindParam.value);
+    if (kind) chips.push({ key: 'kind', label: `Kind: ${kind.label}`, dot: kind.dot, clear: () => setKind(kind.value) });
+    return chips;
+  });
 
   let selectedId = $state<string | null>(null);
 
@@ -245,7 +294,8 @@
   let botColor = $state('');
   let systemRanks = $state<InvasionSystemRank[]>([]);
   let ranksLoaded = false;
-  let botWeights = $state<Record<StatKey, string>>(defaultWeights());
+  let botStatType = $state<InvasionStatType>('weight');
+  let botStats = $state<Record<StatKey, string>>(defaultStats('100'));
   let saving = $state(false);
 
   const RANK_OPTIONS = $derived(
@@ -267,10 +317,25 @@
   let inventoryPage = $state(1);
   let inventoryLimit = $state(10);
   let inventoryLoading = $state(false);
+  // The inventory search is typed freely and sent after a pause; it narrows whose bag is shown, not the
+  // player table.
+  let inventorySearch = $state('');
+  let inventorySearchText = $state('');
+  let committingInventory: ReturnType<typeof setTimeout>;
   // Whose inventory the state above belongs to, so a page change does not close an open grant form.
   let inventoryOwner: string | null = null;
   // The counter drops any answer for an inventory the address has already left.
   let inventoryRequest = 0;
+
+  function commitInventorySearch() {
+    clearTimeout(committingInventory);
+    committingInventory = setTimeout(() => {
+      const next = inventorySearchText.trim();
+      if (next === inventorySearch) return;
+      inventorySearch = next;
+      inventoryPage = 1;
+    }, 300);
+  }
 
   // The Rounds tab of an open player, one page at a time.
   let playerRounds = $state<InvasionPlayerRound[]>([]);
@@ -331,12 +396,22 @@
   );
   const botQuotesValid = $derived(botQuoteLines.length <= MAX_QUOTES && botQuoteLines.every(line => line.length <= MAX_QUOTE_LENGTH));
   const botPersonalityValid = $derived(botPersonality.length <= MAX_PERSONALITY);
-  const botWeightsValid = $derived(
+  const botStatsValid = $derived(
     STAT_FIELDS.every(field => {
-      const text = botWeights[field.key];
-      return text === '' || (Number(text) >= 0 && Number(text) <= MAX_WEIGHT);
+      const text = botStats[field.key];
+      if (text === '') return true;
+      const max = botStatType === 'weight' ? MAX_WEIGHT : MAX_STAT;
+      return Number(text) >= 0 && Number(text) <= max;
     }),
   );
+
+  // Switching how the numbers are read resets them: a percentage means nothing as an amount. An empty amount
+  // keeps the level's own value, so the field starts blank instead of at a tiny 100.
+  function setStatType(value: string) {
+    const next: InvasionStatType = value === 'amount' ? 'amount' : 'weight';
+    botStatType = next;
+    botStats = defaultStats(next === 'weight' ? '100' : '');
+  }
 
   async function load() {
     const request = ++playersRequest;
@@ -347,6 +422,7 @@
         limit,
         search: search || undefined,
         type: (typeParam.value || undefined) as InvasionPlayerType | undefined,
+        kind: (kindParam.value || undefined) as InvasionSystemKind | undefined,
       });
       if (request !== playersRequest) return;
       players = result.players;
@@ -362,7 +438,7 @@
   }
 
   $effect(() => {
-    void [guildId, page, limit, search, typeParam.value];
+    void [guildId, page, limit, search, typeParam.value, kindParam.value];
     untrack(() => void load());
   });
 
@@ -380,7 +456,11 @@
     }
     inventoryLoading = true;
     try {
-      const result = await api.invasion.playerItems(guildId, id, { page: inventoryPage, limit: inventoryLimit });
+      const result = await api.invasion.playerItems(guildId, id, {
+        page: inventoryPage,
+        limit: inventoryLimit,
+        search: inventorySearch || undefined,
+      });
       if (request !== inventoryRequest) return;
       const pages = Math.max(Math.ceil(result.total / inventoryLimit), 1);
       if (inventoryPage > pages) {
@@ -399,7 +479,7 @@
   }
 
   $effect(() => {
-    void [guildId, inventoryParam.value, inventoryPage, inventoryLimit];
+    void [guildId, inventoryParam.value, inventoryPage, inventoryLimit, inventorySearch];
     untrack(() => void loadInventory());
   });
 
@@ -466,7 +546,10 @@
   const levelOf = (player: InvasionPlayer) =>
     player.type === 'system' || config?.player_levelling_mode !== 'schema' ? player.level : (player.guild_level ?? 1);
 
-  const weightOf = (player: InvasionPlayer, key: StatKey) => player.stat_weight?.[key] ?? 100;
+  // Only a system player that is not a training opponent carries a stat tuning; everyone else reads the
+  // level's own values.
+  const statMetaOf = (player: InvasionPlayer) =>
+    player.type === 'system' && (player.system_meta?.kind ?? 'raid') !== 'training' ? player.system_meta : null;
 
   const levelStatOf = (player: InvasionPlayer): InvasionPlayerLevelStat | null => {
     if (!config?.player_level_stats.length) return null;
@@ -477,7 +560,15 @@
 
   const statValuesOf = (player: InvasionPlayer) => {
     const stat = levelStatOf(player);
-    return STAT_FIELDS.map(field => (stat ? Math.round((stat[field.key] * weightOf(player, field.key)) / 100) : 0));
+    if (!stat) return STAT_FIELDS.map(() => 0);
+    const meta = statMetaOf(player);
+    const direct = meta?.stat_type === 'amount';
+    const tuned = meta?.stat_data ?? {};
+    return STAT_FIELDS.map(field => {
+      const raw = stat[field.key];
+      const value = tuned[field.key];
+      return direct ? (value ?? raw) : Math.round((raw * (value ?? 100)) / 100);
+    });
   };
 
   // The comparison holds up to `MAX_COMPARE` players picked with the compare icon, kept in the address
@@ -541,10 +632,12 @@
       return {
         label: field.label,
         values: entries.map((entry, i) => {
-          const weight = weightOf(entry.player, field.key);
+          const meta = statMetaOf(entry.player);
+          const tuned = meta?.stat_data?.[field.key];
+          const note = tuned === undefined ? '' : meta?.stat_type === 'amount' ? ` · amount ${exactNumber(tuned)}` : ` · weight ${tuned}%`;
           return {
             text: shortNumber(raws[i]),
-            hint: `${exactNumber(raws[i])}${weight !== 100 ? ` · weight ${weight}%` : ''}`,
+            hint: `${exactNumber(raws[i])}${note}`,
             tone: entry.tone,
             best: hasLeader && raws[i] === top,
             dim: hasLeader && raws[i] !== top,
@@ -583,7 +676,8 @@
     botQuotes = '';
     botPersonality = '';
     botColor = '';
-    botWeights = defaultWeights();
+    botStatType = 'weight';
+    botStats = defaultStats('100');
     adding = true;
     void ensureRanks();
   }
@@ -606,15 +700,12 @@
     botQuotes = (player.system_meta?.quotes ?? []).join('\n');
     botPersonality = player.system_meta?.personality ?? '';
     botColor = player.system_meta?.color ?? '';
-    botWeights = {
-      hp: String(weightOf(player, 'hp')),
-      mana: String(weightOf(player, 'mana')),
-      agility: String(weightOf(player, 'agility')),
-      attack: String(weightOf(player, 'attack')),
-      defense: String(weightOf(player, 'defense')),
-      stamina: String(weightOf(player, 'stamina')),
-      accuracy: String(weightOf(player, 'accuracy')),
-    };
+    botStatType = player.system_meta?.stat_type ?? 'weight';
+    botStats = defaultStats(botStatType === 'weight' ? '100' : '');
+    for (const field of STAT_FIELDS) {
+      const value = player.system_meta?.stat_data?.[field.key];
+      if (value !== undefined) botStats[field.key] = String(value);
+    }
     adding = false;
     void ensureRanks();
   }
@@ -629,10 +720,10 @@
     saving = true;
     const editing = formTarget;
     try {
-      const stat_weight: InvasionPlayerStatWeight = {};
+      const stat_data: InvasionPlayerStatData = {};
       for (const field of STAT_FIELDS) {
-        const text = botWeights[field.key];
-        stat_weight[field.key] = text === '' ? 100 : Number(text);
+        const text = botStats[field.key];
+        if (text !== '') stat_data[field.key] = Number(text);
       }
       const system_meta: InvasionSystemMetaInput = {
         kind: botKind,
@@ -640,11 +731,12 @@
         quotes: botQuoteLines,
         personality: botPersonality.trim() || null,
         color: botColor || null,
+        stat_type: botStatType,
+        stat_data,
       };
       const input = {
         name: botName.trim(),
         level: Number(botLevel),
-        stat_weight,
         system_meta,
       };
       const saved = editing
@@ -668,6 +760,10 @@
   function openInventory(player: InvasionPlayer) {
     cache[player.id] = player;
     inventoryPage = 1;
+    if (inventoryParam.value !== player.id) {
+      inventorySearch = '';
+      inventorySearchText = '';
+    }
     if (playerRoundsOwner !== player.id) playerRoundsPage = 1;
     inventoryParam.value = player.id;
     panelParam.value = 'inventory';
@@ -678,6 +774,8 @@
     formTarget = null;
     panelParam.value = 'inventory';
     showGrant = false;
+    inventorySearch = '';
+    inventorySearchText = '';
   }
 
   function togglePlayer(player: InvasionPlayer) {
@@ -722,7 +820,7 @@
           quantity: Number(grantQuantity),
           reason: grantReason.trim() || undefined,
         },
-        { page: inventoryPage, limit: inventoryLimit },
+        { page: inventoryPage, limit: inventoryLimit, search: inventorySearch || undefined },
       );
       inventory = result.items;
       inventoryTotal = result.total;
@@ -805,7 +903,7 @@
           quantity,
           reason: revokeReason.trim(),
         },
-        { page: inventoryPage, limit: inventoryLimit },
+        { page: inventoryPage, limit: inventoryLimit, search: inventorySearch || undefined },
       );
       inventory = result.items;
       inventoryTotal = result.total;
@@ -820,6 +918,27 @@
     }
   }
 </script>
+
+{#snippet filterRow(rows: { value: string; label: string; dot?: string }[], active: string, pick: (value: string) => void)}
+  <div class="flex flex-wrap gap-1.5">
+    {#each rows as row (row.value)}
+      <button
+        type="button"
+        onclick={() => pick(row.value)}
+        aria-pressed={active === row.value}
+        class="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors {active ===
+        row.value
+          ? 'border-blue-500/50 bg-blue-500/10 text-zinc-100'
+          : 'border-zinc-800/60 bg-zinc-800/20 text-zinc-400 hover:border-zinc-700 hover:bg-zinc-800/40 hover:text-zinc-200'}"
+      >
+        {#if row.dot}
+          <span class="h-1.5 w-1.5 shrink-0 rounded-full {row.dot}"></span>
+        {/if}
+        {row.label}
+      </button>
+    {/each}
+  </div>
+{/snippet}
 
 {#snippet playerForm()}
   {#if !formTarget}
@@ -919,10 +1038,15 @@
       </div>
     </div>
     <div class="border-t border-zinc-800/40 pt-3">
-      <div class="flex items-baseline justify-between gap-2">
-        <span class="text-xs font-semibold text-zinc-200">Stat weight</span>
-        <span class="text-[11px] text-zinc-500">% of the level's stats</span>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-zinc-200">Stat override</span>
+        <SegmentedControl value={botStatType} options={STAT_TYPE_OPTIONS} label="Stat override type" onchange={setStatType} />
       </div>
+      <p class="mt-1 text-[11px] text-zinc-500">
+        {botStatType === 'weight'
+          ? "% of the level's stats · 100 keeps the level's value"
+          : "Direct stat values · blank keeps the level's value"}
+      </p>
       <div class="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7">
         {#each STAT_FIELDS as field (field.key)}
           <label class="block">
@@ -930,20 +1054,22 @@
               >{field.short}</span
             >
             <Input
-              bind:value={botWeights[field.key]}
+              bind:value={botStats[field.key]}
               inputmode="numeric"
-              maxlength={4}
-              placeholder="100"
-              oninput={restrictTo(onlyDigits, value => (botWeights[field.key] = value))}
-              aria-label="{field.label} weight"
+              maxlength={botStatType === 'weight' ? 4 : 10}
+              placeholder={botStatType === 'weight' ? '100' : '—'}
+              oninput={restrictTo(onlyDigits, value => (botStats[field.key] = value))}
+              aria-label="{field.label} {botStatType === 'weight' ? 'weight' : 'amount'}"
               class="text-center"
               disabled={saving}
             />
           </label>
         {/each}
       </div>
-      {#if !botWeightsValid}
-        <p class="mt-1.5 text-[11px] text-red-400">Each weight is 0 to {MAX_WEIGHT}.</p>
+      {#if !botStatsValid}
+        <p class="mt-1.5 text-[11px] text-red-400">
+          Each {botStatType === 'weight' ? `weight is 0 to ${MAX_WEIGHT}` : `amount is 0 to ${MAX_STAT.toLocaleString('en-US')}`}.
+        </p>
       {/if}
     </div>
   </div>
@@ -953,7 +1079,7 @@
     <Button
       variant="primary"
       onclick={savePlayer}
-      disabled={saving || !botName.trim() || !botLevelValid || !botWeightsValid || !botQuotesValid || !botPersonalityValid}
+      disabled={saving || !botName.trim() || !botLevelValid || !botStatsValid || !botQuotesValid || !botPersonalityValid}
       >{saving ? 'Saving…' : formTarget ? 'Save changes' : 'Add player'}</Button
     >
   </div>
@@ -1208,10 +1334,20 @@
   {:else if roundsActive}
     {@render playerRoundsPanel(player)}
   {:else}
-    <p class="mt-4 text-[11px] text-zinc-500">
-      {inventoryTotal}
-      {inventoryTotal === 1 ? 'item' : 'items'}
-    </p>
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+      <Input
+        bind:value={inventorySearchText}
+        oninput={commitInventorySearch}
+        icon={Search}
+        placeholder="Search {player.name}'s items"
+        aria-label="Search inventory"
+        class="w-full sm:w-64"
+      />
+      <span class="text-[11px] text-zinc-500">
+        {inventoryTotal}
+        {inventoryTotal === 1 ? 'item' : 'items'}
+      </span>
+    </div>
 
     {#if showGrant}
       <div class="mt-4 rounded-xl bg-zinc-800/20 p-4 ring-1 ring-zinc-800/60" transition:slide={{ duration: 220, easing: cubicOut }}>
@@ -1219,84 +1355,88 @@
       </div>
     {/if}
 
-    <div class="mt-4">
+    <div class="mt-3">
       {#if inventoryLoading}
-        <div class="overflow-x-auto rounded-xl ring-1 ring-zinc-800/60">
-          <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
-                <th class={th}>Item</th>
-                <th class="{th} w-28">Type</th>
-                <th class="{th} w-16">Level</th>
-                <th class="{th} w-36 text-right">Count</th>
-                <th class="{th} w-36 text-right">Uses left</th>
-                <th class="{th} w-10"></th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-zinc-800/30" aria-hidden="true">
-              {#each Array(3) as _, row (row)}
-                <tr>
-                  <td class={td}><div class="h-3 w-2/3 rounded bg-zinc-800/40 animate-pulse"></div></td>
-                  <td class={td}><div class="h-5 w-16 rounded-md bg-zinc-800/40 animate-pulse"></div></td>
-                  <td class={td}><div class="h-3 w-6 rounded bg-zinc-800/40 animate-pulse"></div></td>
-                  <td class={td}>
-                    <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
-                  </td>
-                  <td class={td}>
-                    <div class="ml-auto h-3 w-8 rounded bg-zinc-800/40 animate-pulse"></div>
-                  </td>
-                  <td class={td}></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
+        <div class="rounded-xl ring-1 ring-zinc-800/60" aria-hidden="true">
+          <ul class="divide-y divide-zinc-800/30">
+            {#each Array(3) as _, row (row)}
+              <li class="flex items-start gap-2.5 px-3 py-2">
+                <div class="h-8 w-8 shrink-0 rounded-lg bg-zinc-800/40 animate-pulse"></div>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="h-3 w-1/3 rounded bg-zinc-800/40 animate-pulse"></div>
+                  <div class="h-2.5 w-1/2 rounded bg-zinc-800/40 animate-pulse"></div>
+                  <div class="h-2.5 w-2/3 rounded bg-zinc-800/40 animate-pulse"></div>
+                </div>
+              </li>
+            {/each}
+          </ul>
         </div>
       {:else}
         <div class="rounded-xl ring-1 ring-zinc-800/60">
-          <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead>
-                <tr class="border-b border-zinc-800/40 bg-zinc-800/20">
-                  <th class={th}>Item</th>
-                  <th class="{th} w-28">Type</th>
-                  <th class="{th} w-16">Level</th>
-                  <th class="{th} w-36 text-right">Count</th>
-                  <th class="{th} w-36 text-right">Uses left</th>
-                  <th class="{th} w-10"></th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-zinc-800/30">
-                {#each inventory ?? [] as item (item.id)}
-                  <tr class="transition-colors hover:bg-zinc-800/30">
-                    <td class={td}>
-                      <span class="block truncate text-xs font-semibold text-zinc-100">{itemLabel(item.name, item.level)}</span>
-                    </td>
-                    <td class={td}><Badge tone="neutral">{titleCase(item.type)}</Badge></td>
-                    <td class="{td} text-zinc-300">{item.level}</td>
-                    <td class="{td} text-right tabular-nums text-zinc-300">{item.counted ? `×${item.count}` : '—'}</td>
-                    <td class="{td} text-right tabular-nums text-zinc-400">{item.depreciating ? item.remaining_uses : '—'}</td>
-                    <td class="{td} text-right">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onclick={() => openRevoke(player, item)}
-                        aria-label="Revoke {titleCase(item.name)} from {player.name}"
-                        title="Mod Revoke"
+          <ul class="divide-y divide-zinc-800/30">
+            {#each inventory ?? [] as item (item.id)}
+              <li class="flex items-start gap-2.5 px-3 py-2 transition-colors hover:bg-zinc-800/30">
+                <div
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60 ring-1 ring-zinc-700/50"
+                  title={item.rarity_name ?? titleCase(item.type)}
+                >
+                  {#if item.icon}
+                    <Emoji value={item.icon} size="h-4 w-4" />
+                  {:else if item.rarity_emoji}
+                    <Emoji value={item.rarity_emoji} size="h-4 w-4" />
+                  {:else}
+                    <Package class="h-3.5 w-3.5 text-zinc-500" />
+                  {/if}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2">
+                    <span class="truncate text-xs font-semibold text-zinc-100" title={titleCase(item.name)}
+                      >{itemLabel(item.name, item.level)}</span
+                    >
+                    {#if item.rarity_name}
+                      <span
+                        class="shrink-0 rounded bg-zinc-800/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400"
                       >
-                        <PackageMinus class="h-3.5 w-3.5" />
-                      </Button>
-                    </td>
-                  </tr>
+                        {item.rarity_name}
+                      </span>
+                    {/if}
+                  </div>
+                  {#if item.description}
+                    <p class="mt-0.5 line-clamp-1 text-[11px] text-zinc-500" title={item.description}>{item.description}</p>
+                  {/if}
+                  <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
+                    <span>{titleCase(item.type)}</span>
+                    {#if item.element_name}<span class="truncate">· {titleCase(item.element_name)}</span>{/if}
+                    {#if item.counted}<span class="tabular-nums">· ×{item.count}</span>{/if}
+                    {#if item.depreciating}
+                      <span class="tabular-nums" class:text-amber-400={item.remaining_uses === 0}>
+                        · {item.remaining_uses}
+                        {item.remaining_uses === 1 ? 'use' : 'uses'} left
+                      </span>
+                    {/if}
+                    <span class="tabular-nums" title="Acquired {when(item.created_at)}">· {when(item.created_at)}</span>
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onclick={() => openRevoke(player, item)}
+                  aria-label="Revoke {titleCase(item.name)} from {player.name}"
+                  title="Mod Revoke"
+                >
+                  <PackageMinus class="h-3.5 w-3.5" />
+                </Button>
+              </li>
+            {:else}
+              <li class="px-4 py-8 text-center text-xs text-zinc-500">
+                {#if inventorySearch}
+                  No item in {player.name}'s bag matches "{inventorySearch}".
                 {:else}
-                  <tr>
-                    <td colspan="6" class="px-5 py-8 text-center text-xs text-zinc-500">
-                      {player.name} holds nothing right now. Items are won in a round.
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
+                  {player.name} holds nothing right now. Items are won in a round.
+                {/if}
+              </li>
+            {/each}
+          </ul>
           {#if inventoryTotal > 0}
             <Pagination
               page={inventoryPage}
@@ -1317,9 +1457,25 @@
 
 <div class="space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="text-xs text-zinc-500">
-      {#if loaded}{total} {total === 1 ? 'player' : 'players'}{:else}&nbsp;{/if}
-    </p>
+    <div class="flex flex-wrap items-center gap-2">
+      <p class="text-xs text-zinc-500">
+        {#if loaded}{total} {total === 1 ? 'player' : 'players'}{:else}&nbsp;{/if}
+      </p>
+      {#each activeFilters as chip (chip.key)}
+        <button
+          type="button"
+          onclick={chip.clear}
+          class="inline-flex items-center gap-1.5 rounded-md bg-zinc-800/60 px-2 py-1 text-[11px] font-medium text-zinc-300 ring-1 ring-zinc-700/60 transition hover:bg-zinc-800 hover:text-zinc-100"
+          title="Remove this filter"
+        >
+          {#if chip.dot}
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full {chip.dot}"></span>
+          {/if}
+          <span class="max-w-[12rem] truncate">{chip.label}</span>
+          <X class="h-3 w-3 shrink-0 text-zinc-500" />
+        </button>
+      {/each}
+    </div>
     <div class="flex flex-wrap items-center gap-2">
       {#if isAdmin}
         <Button variant="primary" onclick={() => (adding ? closeForm() : openAdd())}>
@@ -1441,7 +1597,7 @@
                       <td colspan="6" class="px-5 py-12 text-center">
                         <p class="text-sm font-semibold text-zinc-300">{filtering ? 'No players match' : 'No players yet'}</p>
                         <p class="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
-                          {filtering ? 'Try another name, id or type.' : 'Users join themselves with /invasion register in Discord.'}
+                          {filtering ? 'Try another name, id or filter.' : 'Users join themselves with /invasion register in Discord.'}
                         </p>
                       </td>
                     </tr>
@@ -1566,15 +1722,15 @@
           <Input bind:value={searchText} oninput={commitSearch} icon={Search} placeholder="Search players" aria-label="Search players" />
           <div>
             <span class={label}>Type</span>
-            <Select
-              bind:value={typeParam.value}
-              options={PLAYER_TYPE_OPTIONS}
-              placeholder="All players"
-              label="Player type"
-              class="w-full"
-              onchange={() => (pageParam.value = 1)}
-            />
+            {@render filterRow(TYPE_FILTERS, typeParam.value, setType)}
           </div>
+          {#if typeParam.value !== 'user'}
+            <div>
+              <span class={label}>Boss kind</span>
+              {@render filterRow(KIND_FILTERS, kindParam.value, setKind)}
+              <p class="mt-1.5 text-[11px] leading-relaxed text-zinc-500">Only an opponent has a kind.</p>
+            </div>
+          {/if}
         </div>
       {/if}
     </Card>

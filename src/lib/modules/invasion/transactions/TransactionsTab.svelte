@@ -63,7 +63,7 @@
   const pageParam = urlNumber('page', 1);
   const limitParam = urlNumber('limit', 10);
   const qFilter = urlParam('q');
-  const typeFilter = urlParam('type');
+  const typeFilter = urlParam('ttype');
 
   const page = $derived(pageParam.value);
   const limit = $derived(limitParam.value);
@@ -122,7 +122,7 @@
 
   function clearFilters() {
     searchText = '';
-    router.setQuery({ q: null, type: null, page: null });
+    router.setQuery({ q: null, ttype: null, page: null });
   }
 
   const when = (ts: string) =>

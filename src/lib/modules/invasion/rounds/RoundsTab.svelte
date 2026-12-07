@@ -87,7 +87,7 @@
 
   const pageParam = urlNumber('page', 1);
   const limitParam = urlNumber('limit', 10);
-  const typeFilter = urlParam('type');
+  const typeFilter = urlParam('rtype');
   const statusFilter = urlParam('status');
   const roundParam = urlParam('round');
   const panelParam = urlParam('panel', 'players');
@@ -168,7 +168,7 @@
   });
 
   function clearFilters() {
-    router.setQuery({ type: null, status: null, page: null, round: null, panel: null, apage: null });
+    router.setQuery({ rtype: null, status: null, page: null, round: null, panel: null, apage: null });
   }
 
   async function refreshAfterFinalize() {

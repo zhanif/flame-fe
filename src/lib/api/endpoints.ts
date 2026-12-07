@@ -716,8 +716,13 @@ export type InvasionPlayerType = 'user' | 'system';
 /** What a system player stands in for. A member never has one. */
 export type InvasionSystemKind = 'mission' | 'challenge' | 'training' | 'raid';
 
-/** Per-stat percentages of the level's own value: 100 keeps it, 0 removes the stat. Missing means 100. */
-export interface InvasionPlayerStatWeight {
+/** How a system player's stat tuning is read: a weight is a percentage of the level's own value, an amount
+ *  is the stat itself. */
+export type InvasionStatType = 'weight' | 'amount';
+
+/** A system player's per-stat tuning. A weight of 100 keeps the level's value; an amount replaces it.
+ *  Missing means the level's own value either way. */
+export interface InvasionPlayerStatData {
   hp?: number;
   mana?: number;
   agility?: number;
@@ -728,8 +733,8 @@ export interface InvasionPlayerStatWeight {
 }
 
 /** Everything a system player is besides its stats, kept in one jsonb: the kind of fight it stands in for,
- *  the guild's rank it belongs to, the quotes it speaks when a round opens, how it behaves, and the colour
- *  of its card. A member carries none. */
+ *  the guild's rank it belongs to, the quotes it speaks when a round opens, how it behaves, the colour of its
+ *  card and how its stats are built. A member carries none. */
 export interface InvasionSystemMeta {
   kind: InvasionSystemKind;
   rank_id: string | null;
@@ -739,6 +744,10 @@ export interface InvasionSystemMeta {
   personality: string | null;
   /** The embed colour of its card as `#RRGGBB`, or null to keep the module's own colour. */
   color: string | null;
+  /** Whether `stat_data` holds percentages of the level's stats or the stats themselves. */
+  stat_type: InvasionStatType;
+  /** The per-stat tuning used when a boss that is not a training opponent fights. */
+  stat_data: InvasionPlayerStatData;
 }
 
 /** The system player fields the dashboard sends. Every one is optional so a save only changes what it has. */
@@ -748,6 +757,8 @@ export interface InvasionSystemMetaInput {
   quotes?: string[];
   personality?: string | null;
   color?: string | null;
+  stat_type?: InvasionStatType;
+  stat_data?: InvasionPlayerStatData;
 }
 
 /** A row of the invasion player table. A user only exists after `/invasion register`. */
@@ -761,7 +772,6 @@ export interface InvasionPlayer {
   coins: number;
   level: number;
   guild_level: number | null;
-  stat_weight: InvasionPlayerStatWeight;
   terms_accepted_at: string | null;
   created_at: string;
 }
@@ -931,7 +941,12 @@ export interface InvasionPlayerItem {
   item_id: string;
   name: string;
   type: string;
+  description: string | null;
   rarity_id: string | null;
+  rarity_name: string | null;
+  rarity_emoji: string | null;
+  element_name: string | null;
+  icon: string | null;
   count: number;
   remaining_uses: number;
   /** Whether using it spends a use: a tool or a consumable. */
@@ -1057,7 +1072,18 @@ export interface InvasionConfig {
   fatigue_penalties: InvasionFatigueTier[];
   /** What each tournament stage pays its winner and its loser. */
   tournament_rewards: InvasionTournamentRewards;
+  /** How system fighters handle idle turns and breaking out of control effects. */
+  system_control: InvasionSystemControl;
   warnings: string[];
+}
+
+export type InvasionBreakControlEffect = 'paralyzed' | 'sleep' | 'confuse';
+
+export interface InvasionSystemControl {
+  idle_chance: number;
+  break_control_chance: number;
+  break_control_effects: InvasionBreakControlEffect[];
+  shockwaves_damage: number;
 }
 
 /** How a passive recovery reads its value: a percentage of the stat's maximum, or a flat amount. */
@@ -1324,6 +1350,8 @@ export interface InvasionEmojiUploadInput {
   disabled: boolean;
   /** A data URL: image/png, image/jpeg or image/gif. */
   image: string;
+  /** The mention the field already stores, so the server replaces that emoji instead of leaving it behind. */
+  previous?: string | null;
 }
 
 /** The registered application emoji: its name and the mention to store on the definition. */
@@ -1563,16 +1591,18 @@ export const api = {
   invasion: {
     overview: (guildId: string) => apiCall<InvasionOverview>(`/guilds/${guildId}/m/invasion/overview`),
     config: (guildId: string) => apiCall<InvasionConfig>(`/guilds/${guildId}/m/invasion/config`),
-    players: (guildId: string, query: { page: number; limit: number; search?: string; type?: InvasionPlayerType }) =>
+    players: (
+      guildId: string,
+      query: { page: number; limit: number; search?: string; type?: InvasionPlayerType; kind?: InvasionSystemKind },
+    ) =>
       apiCall<{ players: InvasionPlayer[]; pagination: Pagination }>(
-        `/guilds/${guildId}/m/invasion/players?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}`,
+        `/guilds/${guildId}/m/invasion/players?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}${query.type ? `&type=${query.type}` : ''}${query.kind ? `&kind=${query.kind}` : ''}`,
       ),
     addSystemPlayer: (
       guildId: string,
       input: {
         name: string;
         level: number;
-        stat_weight: InvasionPlayerStatWeight;
         system_meta?: InvasionSystemMetaInput;
       },
     ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players`, 'POST', input),
@@ -1582,7 +1612,6 @@ export const api = {
       input: {
         name: string;
         level: number;
-        stat_weight: InvasionPlayerStatWeight;
         system_meta?: InvasionSystemMetaInput;
       },
     ) => apiCall<InvasionPlayer>(`/guilds/${guildId}/m/invasion/players/${id}`, 'PUT', input),
@@ -1594,9 +1623,9 @@ export const api = {
     removeSystemRank: (guildId: string, id: string) =>
       apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/meta/system-ranks/${id}`, 'DELETE'),
     removePlayer: (guildId: string, id: string) => apiCall<{ removed: boolean }>(`/guilds/${guildId}/m/invasion/players/${id}`, 'DELETE'),
-    playerItems: (guildId: string, id: string, query: { page: number; limit: number }) =>
+    playerItems: (guildId: string, id: string, query: { page: number; limit: number; search?: string }) =>
       apiCall<{ items: InvasionPlayerItem[]; total: number }>(
-        `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}`,
+        `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}`,
       ),
     playerRounds: (guildId: string, id: string, query: { page: number; limit: number }) =>
       apiCall<{ rounds: InvasionPlayerRound[]; pagination: Pagination }>(
@@ -1609,10 +1638,10 @@ export const api = {
       id: string,
       itemId: string,
       input: { quantity: number; reason: string },
-      query: { page: number; limit: number },
+      query: { page: number; limit: number; search?: string },
     ) =>
       apiCall<{ items: InvasionPlayerItem[]; total: number }>(
-        `/guilds/${guildId}/m/invasion/players/${id}/items/${itemId}?page=${query.page}&limit=${query.limit}`,
+        `/guilds/${guildId}/m/invasion/players/${id}/items/${itemId}?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}`,
         'DELETE',
         input,
       ),
@@ -1666,10 +1695,10 @@ export const api = {
       guildId: string,
       id: string,
       input: { item_id: string; quantity: number; reason?: string },
-      query: { page: number; limit: number },
+      query: { page: number; limit: number; search?: string },
     ) =>
       apiCall<{ items: InvasionPlayerItem[]; total: number }>(
-        `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}`,
+        `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}`,
         'POST',
         input,
       ),

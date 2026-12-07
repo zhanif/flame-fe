@@ -8,6 +8,7 @@
   import Input from '$lib/components/Input.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import Toggle from '$lib/components/Toggle.svelte';
+  import UploadField from '$lib/components/UploadField.svelte';
   import { api } from '$lib/api/endpoints';
   import type { InvasionEmoji, InvasionSystemRank, InvasionSystemRankInput } from '$lib/api/endpoints';
   import { label } from '$lib/ui';
@@ -46,6 +47,10 @@
   let uploadError = $state<string | null>(null);
 
   const emptyEmoji = (): InvasionEmoji => ({ raw: null, raw_disabled: null, discord: null, discord_disabled: null });
+
+  // A rank closed for missions stores both mission numbers as zero, so turning them back on restores the usual
+  // limit instead of leaving a rank that can never run a mission.
+  const MISSION_DAILY_LIMIT = '10';
 
   const draftOf = (rank: InvasionSystemRank): Draft => ({
     id: rank.id,
@@ -90,7 +95,7 @@
       name: '',
       level: String(highest + 1),
       max_coin_rewards: '500',
-      mission_daily_limit: '10',
+      mission_daily_limit: MISSION_DAILY_LIMIT,
       mission_required_wins: '0',
       is_mission: true,
       is_dropping_loot: true,
@@ -103,24 +108,39 @@
     editing = draftOf(rank);
   }
 
+  /** Missions closed zeroes both numbers, and opening them again brings back the usual daily limit so the rank
+   *  is not left with a limit of zero. The backend stores the same pair. */
+  function setMissions(on: boolean) {
+    if (!editing) return;
+    editing.is_mission = on;
+    if (on) {
+      if (!Number(editing.mission_daily_limit)) editing.mission_daily_limit = MISSION_DAILY_LIMIT;
+    } else {
+      editing.mission_daily_limit = '0';
+      editing.mission_required_wins = '0';
+    }
+  }
+
   function cancel() {
     editing = null;
   }
+
+  const payload = (draft: Draft): InvasionSystemRankInput => ({
+    name: draft.name.trim(),
+    level: Number(draft.level),
+    max_coin_rewards: Number(draft.max_coin_rewards),
+    emoji: draft.emoji,
+    mission_daily_limit: Number(draft.mission_daily_limit),
+    mission_required_wins: Number(draft.mission_required_wins),
+    is_mission: draft.is_mission,
+    is_dropping_loot: draft.is_dropping_loot,
+  });
 
   async function save() {
     if (!editing || !valid) return;
     saving = true;
     try {
-      const input: InvasionSystemRankInput = {
-        name: editing.name.trim(),
-        level: Number(editing.level),
-        max_coin_rewards: Number(editing.max_coin_rewards),
-        emoji: editing.emoji,
-        mission_daily_limit: Number(editing.mission_daily_limit),
-        mission_required_wins: Number(editing.mission_required_wins),
-        is_mission: editing.is_mission,
-        is_dropping_loot: editing.is_dropping_loot,
-      };
+      const input = payload(editing);
       if (editing.isNew) {
         await api.invasion.createSystemRank(guildId, input);
         toast('success', `Added the system rank "${input.name}"`);
@@ -158,6 +178,26 @@
     uploadOpen = true;
   }
 
+  // An existing rank is written right away, so an icon that was uploaded or cleared survives a reload even
+  // if the rest of the form is abandoned. A rank that has not been created yet has no row to write.
+  async function persistEmoji(mention: string | null): Promise<void> {
+    if (!editing) return;
+    const before = editing.emoji;
+    editing.emoji = { ...editing.emoji, discord: mention };
+    if (editing.isNew) return;
+    saving = true;
+    try {
+      await api.invasion.updateSystemRank(guildId, editing.id, payload(editing));
+      await load();
+      toast('success', mention ? 'Saved the rank emoji' : 'Removed the rank emoji');
+    } catch (e: any) {
+      editing.emoji = before;
+      toast('error', e.message);
+    } finally {
+      saving = false;
+    }
+  }
+
   async function applyUpload({ dataUrl }: { dataUrl: string }) {
     if (!editing) return;
     uploading = true;
@@ -168,10 +208,18 @@
         name: editing.name.trim(),
         disabled: false,
         image: dataUrl,
+        previous: editing.emoji.discord,
       });
       editing.emoji = { ...editing.emoji, discord: uploaded.mention };
+      if (!editing.isNew) {
+        await api.invasion.updateSystemRank(guildId, editing.id, payload(editing));
+        await load();
+      }
       uploadOpen = false;
-      toast('success', `Uploaded as ${uploaded.name}. Save the rank to keep it.`);
+      toast(
+        'success',
+        editing.isNew ? `Uploaded as ${uploaded.name}. Save the rank to keep it.` : `Uploaded and saved as ${uploaded.name}`,
+      );
     } catch (e: any) {
       uploadError = e.reason?.message ?? e.message ?? 'Could not upload the image';
     } finally {
@@ -218,10 +266,10 @@
         bind:value={editing!.mission_daily_limit}
         inputmode="numeric"
         maxlength={3}
-        placeholder="10"
+        placeholder={MISSION_DAILY_LIMIT}
         oninput={restrictTo(onlyDigits, value => (editing!.mission_daily_limit = value))}
         aria-label="Missions a day"
-        disabled={saving}
+        disabled={saving || !editing!.is_mission}
       />
     </label>
     <label class="block">
@@ -233,25 +281,25 @@
         placeholder="0"
         oninput={restrictTo(onlyDigits, value => (editing!.mission_required_wins = value))}
         aria-label="Wins to unlock"
-        disabled={saving}
+        disabled={saving || !editing!.is_mission}
       />
     </label>
-    <div class="block">
-      <span class={label}>Discord emoji</span>
-      <div class="flex items-center gap-2">
-        <Input bind:value={editing!.emoji.discord} maxlength={64} placeholder="<:name:id>" aria-label="Rank emoji" disabled={saving} />
-        {#if isAdmin}
-          <Button variant="secondary" size="sm" onclick={openUpload} disabled={saving || !editing!.name.trim()}>Upload</Button>
-        {/if}
-        <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60">
-          <Emoji emoji={editing!.emoji} />
-        </span>
-      </div>
-    </div>
+    <UploadField
+      label="Discord emoji"
+      value={editing!.emoji.discord ?? ''}
+      hint={!isAdmin
+        ? 'Only an admin can change the icon'
+        : editing!.name.trim()
+          ? 'Upload an image in a window, see it, then apply'
+          : 'Name the rank first'}
+      disabled={saving || !isAdmin || !editing!.name.trim()}
+      onOpen={openUpload}
+      onClear={() => void persistEmoji(null)}
+    />
   </div>
   <div class="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
     <label class="flex items-center gap-2 text-xs text-zinc-400">
-      <Toggle on={editing!.is_mission} label="Missions open at this rank" onclick={() => (editing!.is_mission = !editing!.is_mission)} />
+      <Toggle on={editing!.is_mission} label="Missions open at this rank" onclick={() => setMissions(!editing!.is_mission)} />
       Missions open
     </label>
     <label class="flex items-center gap-2 text-xs text-zinc-400">
@@ -263,6 +311,11 @@
       Drops loot
     </label>
   </div>
+  {#if !editing!.is_mission}
+    <p class="mt-2 text-[11px] leading-relaxed text-zinc-500">
+      This rank never offers a mission, so its daily limit and unlock requirement are both zero and stay disabled.
+    </p>
+  {/if}
   <div class="mt-3 flex justify-end gap-2">
     <Button variant="ghost" onclick={cancel} disabled={saving}>Cancel</Button>
     <Button variant="primary" onclick={save} disabled={saving || !valid}>{saving ? 'Saving…' : 'Save'}</Button>

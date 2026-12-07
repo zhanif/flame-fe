@@ -8,7 +8,7 @@ export interface RewardLine {
 }
 
 /** The fixed part of a performance payout; kept in step with the server's PERFORMANCE_REWARD.BASE. */
-const PERFORMANCE_BASE = 20_000;
+const PERFORMANCE_BASE = 25_000;
 
 /** Rebuilds the breakdown the server stored, so the dashboard explains a payout the same way Discord does. */
 export function rewardLines(meta: InvasionRewardMetadata): RewardLine[] {

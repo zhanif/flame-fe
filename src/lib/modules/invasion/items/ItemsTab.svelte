@@ -141,7 +141,7 @@
   const qFilter = urlParam('q');
   const rarityFilter = urlParam('rarity');
   const elementFilter = urlParam('element');
-  const typeFilter = urlParam('type');
+  const typeFilter = urlParam('itype');
   const effectsFilter = urlParam('effects');
   const saleFilter = urlParam('sale');
   const rewardFilter = urlParam('reward');

@@ -113,6 +113,16 @@
   let punishChance = $state(untrack(() => String(config.punish_chance)));
   let doubleThreshold = $state(untrack(() => String(config.double_turn_agility_threshold)));
   let doubleChance = $state(untrack(() => String(config.double_turn_chance)));
+  let idleChance = $state(untrack(() => String(config.system_control?.idle_chance ?? 0)));
+  let breakChance = $state(untrack(() => String(config.system_control?.break_control_chance ?? 25)));
+  let breakEffects = $state<('paralyzed' | 'sleep' | 'confuse')[]>(
+    untrack(() => [...(config.system_control?.break_control_effects ?? ['paralyzed', 'sleep', 'confuse'])]),
+  );
+  let shockwaveDamage = $state(untrack(() => String(config.system_control?.shockwaves_damage ?? 25000)));
+
+  function toggleBreakEffect(effect: 'paralyzed' | 'sleep' | 'confuse') {
+    breakEffects = breakEffects.includes(effect) ? breakEffects.filter(e => e !== effect) : [...breakEffects, effect];
+  }
   let side = $state<SideKey>('user');
   let draft = $state(untrack(() => draftOf(config.passive_regen)));
   let tiers = $state(untrack(() => tierDrafts(config.fatigue_penalties)));
@@ -250,10 +260,20 @@
         double_turn_chance: doubleTurnChance(),
         passive_regen: parsed,
         fatigue_penalties: parsedTiers,
+        system_control: {
+          idle_chance: Math.min(100, Math.max(0, Number(idleChance) || 0)),
+          break_control_chance: Math.min(100, Math.max(0, Number(breakChance) || 0)),
+          break_control_effects: breakEffects,
+          shockwaves_damage: Math.max(0, Number(shockwaveDamage) || 0),
+        },
       });
       punishChance = String(next.punish_chance);
       doubleThreshold = String(next.double_turn_agility_threshold);
       doubleChance = String(next.double_turn_chance);
+      idleChance = String(next.system_control?.idle_chance ?? 0);
+      breakChance = String(next.system_control?.break_control_chance ?? 25);
+      breakEffects = [...(next.system_control?.break_control_effects ?? ['paralyzed', 'sleep', 'confuse'])];
+      shockwaveDamage = String(next.system_control?.shockwaves_damage ?? 25000);
       draft = draftOf(next.passive_regen);
       tiers = tierDrafts(next.fatigue_penalties);
       onSaved(next);
@@ -528,6 +548,142 @@
           {/each}
         </div>
       {/if}
+    </section>
+
+    <section class="py-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle icon={Zap} title="System control" />
+      </div>
+      <p class="mt-1.5 text-xs text-zinc-500">
+        Chance for system fighters to hesitate (idle) or break free from control effects with a true-damage shockwave (blocked by Ethereal).
+      </p>
+      <div class="mt-4 grid gap-3 sm:grid-cols-3">
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Idle chance (%)</span>
+          <div class="mt-2">
+            <Input
+              bind:value={idleChance}
+              inputmode="numeric"
+              maxlength={3}
+              placeholder="10"
+              oninput={restrictTo(onlyDigits, value => (idleChance = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Break control (%)</span>
+          <div class="mt-2">
+            <Input
+              bind:value={breakChance}
+              inputmode="numeric"
+              maxlength={3}
+              placeholder="25"
+              oninput={restrictTo(onlyDigits, value => (breakChance = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Shockwave damage</span>
+          <div class="mt-2">
+            <Input
+              bind:value={shockwaveDamage}
+              inputmode="numeric"
+              maxlength={8}
+              placeholder="25000"
+              oninput={restrictTo(onlyDigits, value => (shockwaveDamage = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Breakable effects:</span>
+        {#each ['paralyzed', 'sleep', 'confuse'] as const as effect (effect)}
+          <button
+            type="button"
+            disabled={!isAdmin}
+            onclick={() => toggleBreakEffect(effect)}
+            class="rounded-lg px-2.5 py-1 text-xs font-medium ring-1 transition-colors {breakEffects.includes(effect)
+              ? 'bg-amber-500/15 text-amber-300 ring-amber-500/40'
+              : 'bg-zinc-900/60 text-zinc-400 ring-zinc-800 hover:text-zinc-200'}"
+          >
+            {effect}
+          </button>
+        {/each}
+      </div>
+    </section>
+
+    <section class="py-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle icon={Zap} title="System control" />
+      </div>
+      <p class="mt-1.5 text-xs text-zinc-500">
+        Chance for system fighters to hesitate (idle) or break free from control effects with a true-damage shockwave (blocked by Ethereal).
+      </p>
+      <div class="mt-4 grid gap-3 sm:grid-cols-3">
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Idle chance (%)</span>
+          <div class="mt-2">
+            <Input
+              bind:value={idleChance}
+              inputmode="numeric"
+              maxlength={3}
+              placeholder="10"
+              oninput={restrictTo(onlyDigits, value => (idleChance = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Break control (%)</span>
+          <div class="mt-2">
+            <Input
+              bind:value={breakChance}
+              inputmode="numeric"
+              maxlength={3}
+              placeholder="25"
+              oninput={restrictTo(onlyDigits, value => (breakChance = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Shockwave damage</span>
+          <div class="mt-2">
+            <Input
+              bind:value={shockwaveDamage}
+              inputmode="numeric"
+              maxlength={8}
+              placeholder="25000"
+              oninput={restrictTo(onlyDigits, value => (shockwaveDamage = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Breakable effects:</span>
+        {#each ['paralyzed', 'sleep', 'confuse'] as const as effect (effect)}
+          <button
+            type="button"
+            disabled={!isAdmin}
+            onclick={() => toggleBreakEffect(effect)}
+            class="rounded-lg px-2.5 py-1 text-xs font-medium ring-1 transition-colors {breakEffects.includes(effect)
+              ? 'bg-amber-500/15 text-amber-300 ring-amber-500/40'
+              : 'bg-zinc-900/60 text-zinc-400 ring-zinc-800 hover:text-zinc-200'}"
+          >
+            {effect}
+          </button>
+        {/each}
+      </div>
     </section>
   </div>
 

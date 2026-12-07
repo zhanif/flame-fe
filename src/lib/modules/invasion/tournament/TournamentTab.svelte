@@ -120,7 +120,7 @@
     router.setQuery({
       tab: 'rounds',
       round: round.id,
-      type: null,
+      rtype: null,
       status: null,
       page: page === null ? null : String(page),
       limit: null,
