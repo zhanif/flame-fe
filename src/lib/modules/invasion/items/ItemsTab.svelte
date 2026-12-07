@@ -94,6 +94,7 @@
     technique: 'Technique',
     tool: 'Tool',
     material: 'Material',
+    relic: 'Relic',
   };
   const TYPE_OPTIONS = (Object.keys(TYPE_LABELS) as InvasionItemType[]).map(value => ({ value, label: TYPE_LABELS[value] }));
   // The target is a span like the hostile one beside it: a crosshair for a single one, a radar for an
@@ -309,6 +310,14 @@
     (defsOrNull()?.affinities ?? []).map(affinity => ({ value: affinity.id, label: titleCase(affinity.name) })),
   );
   const effectOptions = $derived((defsOrNull()?.effects ?? []).map(effect => ({ value: effect.key, label: titleCase(effect.name) })));
+  // A relic is worn as an aura for the whole round, never used in a turn, so it may only carry a lasting buff.
+  const relicEffectOptions = $derived(
+    (defsOrNull()?.effects ?? [])
+      .filter(effect => effect.type === 'buff')
+      .map(effect => ({ value: effect.key, label: titleCase(effect.name) })),
+  );
+  const formEffectOptions = $derived(itemType === 'relic' ? relicEffectOptions : effectOptions);
+  const relicMode = $derived(itemType === 'relic');
   const selectedEffects = $derived(effectsFilter.value ? effectsFilter.value.split(',').filter(Boolean) : []);
   const itemKeyOptions = $derived(
     allItems()
@@ -576,14 +585,15 @@
   const effectTurnsText = (ref: InvasionItemEffectRef) => {
     const definition = effectOf(ref.key);
     if (definition && definition.type === 'instant') return '';
-    return ref.lasting_turns === 0 ? '∞' : `${ref.lasting_turns}t`;
+    // A relic's buffs last the whole round, so its clock reads as the round itself.
+    return ref.lasting_turns === 0 || ref.lasting_turns >= 99999 ? '∞' : `${ref.lasting_turns}t`;
   };
   const effectSummary = (ref: InvasionItemEffectRef) => {
     const definition = effectOf(ref.key);
     const name = definition ? definition.name : ref.key;
     const unit = definition?.unit ? ` ${definition.unit}` : '';
     const lasting = effectTurnsText(ref)
-      ? ref.lasting_turns === 0
+      ? ref.lasting_turns === 0 || ref.lasting_turns >= 99999
         ? ' · permanent'
         : ` · ${ref.lasting_turns} ${ref.lasting_turns === 1 ? 'turn' : 'turns'}`
       : '';
@@ -612,7 +622,7 @@
     const value = Number(ref.value);
     if (entry && Number.isFinite(value) && value > entry.max) return `Value is above ${entry.max.toLocaleString()}`;
     if (entry && Number.isFinite(value) && value < entry.min) return `Value is below ${entry.min.toLocaleString()}`;
-    if (Number(ref.lasting_turns) > 0 && outsideTurnRange(ref)) {
+    if (itemType !== 'relic' && Number(ref.lasting_turns) > 0 && outsideTurnRange(ref)) {
       const range = turnRangeOf(ref.key);
       return `Turns must be ${range.min}–${range.max}`;
     }
@@ -868,21 +878,23 @@
   }
 
   function addEffect() {
-    const first = defs?.effects[0];
+    const allowed = (defs?.effects ?? []).filter(effect => itemType !== 'relic' || effect.type === 'buff');
+    const first = allowed[0];
     if (!first) return;
     effects = [...effects, effectDraft(first)];
   }
 
   function effectDraft(definition: InvasionItemMeta['effects'][number]) {
     const start = definition.default_values[0];
+    const relic = itemType === 'relic';
     return {
       key: definition.key,
       value: String(start?.value ?? 0),
       value_type: start?.type ?? 'number',
-      lasting_turns: String(definition.default_turns ?? 1),
-      target: definition.default_target,
-      chance: String(definition.default_chance),
-      is_hostile: definition.default_is_hostile,
+      lasting_turns: relic ? '99999' : String(definition.default_turns ?? 1),
+      target: relic ? 'single' : definition.default_target,
+      chance: relic ? '100' : String(definition.default_chance),
+      is_hostile: relic ? false : definition.default_is_hostile,
     };
   }
 
@@ -1019,15 +1031,15 @@
         chance: effect.chance === '' ? 100 : Number(effect.chance),
         is_hostile: effect.is_hostile,
       })),
-    requirements: starter ? [] : toStored(requirementTree),
+    requirements: starter || relicMode ? [] : toStored(requirementTree),
     is_purchasable: purchasable,
-    is_rewardable: rewardable,
-    is_starter: starter,
+    is_rewardable: relicMode ? false : rewardable,
+    is_starter: relicMode ? false : starter,
     // An untouched shelf is left out, so saving another field does not restock what players already bought.
     ...(shopStocks !== savedStocks ? { shop_stocks: purchasable && shopStocks !== '' ? Number(shopStocks) : null } : {}),
     shop_stock_limit: purchasable && shopStockLimit !== '' ? Number(shopStockLimit) : null,
     shop_reset_type: (purchasable && shopReset ? shopReset : null) as InvasionShopResetType | null,
-    reward_chance: rewardable && !starter ? Number(rewardChance) || 0 : 0,
+    reward_chance: rewardable && !starter && !relicMode ? Number(rewardChance) || 0 : 0,
     claim_item_id: claimItemId || null,
   });
 
@@ -1301,7 +1313,7 @@
         <div class="sm:col-span-4">
           <div class="flex items-center justify-between gap-3">
             <span class={label}>Effects</span>
-            <Button variant="secondary" size="sm" onclick={addEffect} disabled={!defs?.effects.length}>
+            <Button variant="secondary" size="sm" onclick={addEffect} disabled={!formEffectOptions.length}>
               <Plus class="h-3.5 w-3.5" />Add effect
             </Button>
           </div>
@@ -1324,7 +1336,7 @@
                   <div class="w-full min-w-0 max-w-64">
                     <Combobox
                       bind:value={effect.key}
-                      options={effectOptions}
+                      options={formEffectOptions}
                       placeholder="Search effects"
                       label="Effect"
                       class="w-full"
@@ -1383,80 +1395,87 @@
                   </div>
                 </div>
 
-                <div class="mt-2 flex items-center gap-2.5 overflow-x-auto pl-7">
-                  <SegmentedControl bind:value={effect.target} options={TARGET_SEGMENTS} label="Target" size="md" />
-                  <SegmentedControl
-                    value={effect.is_hostile ? 'enemy' : 'ally'}
-                    options={HOSTILE_SEGMENTS}
-                    label="Hostile"
-                    size="md"
-                    onchange={v => (effect.is_hostile = v === 'enemy')}
-                  />
-                  {#if hasValue(effect.key)}
+                {#if relicMode}
+                  <p class="mt-1.5 pl-7 text-[11px] text-zinc-500">
+                    Worn from the start of every round, always on its owner and never cleansed or shifted. Its duration, target and chance
+                    are the relic's own; only a lasting buff is allowed.
+                  </p>
+                {:else}
+                  <div class="mt-2 flex items-center gap-2.5 overflow-x-auto pl-7">
+                    <SegmentedControl bind:value={effect.target} options={TARGET_SEGMENTS} label="Target" size="md" />
+                    <SegmentedControl
+                      value={effect.is_hostile ? 'enemy' : 'ally'}
+                      options={HOSTILE_SEGMENTS}
+                      label="Hostile"
+                      size="md"
+                      onchange={v => (effect.is_hostile = v === 'enemy')}
+                    />
+                    {#if hasValue(effect.key)}
+                      <span class="flex items-center gap-1.5">
+                        <span class={capsLabel}>Value</span>
+                        <div
+                          class="flex h-9 w-32 items-stretch overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950/60 transition focus-within:border-orange-500/60"
+                        >
+                          {#if valueTypesOf(effect.key, effect.value_type).length > 1}
+                            <button
+                              type="button"
+                              onclick={() => cycleValueType(effect)}
+                              title="{valueTypeSupport(effect.key)} · click for {nextValueType(effect).label}"
+                              aria-label="Value type: {EFFECT_VALUE_TYPE_LABELS[effect.value_type]}"
+                              class="w-8 shrink-0 cursor-pointer border-r border-zinc-700 text-xs font-semibold text-zinc-400 outline-none transition hover:bg-zinc-800/60 hover:text-zinc-100"
+                            >
+                              {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
+                            </button>
+                          {:else}
+                            <span
+                              class="flex w-8 shrink-0 items-center justify-center border-r border-zinc-700 text-xs font-semibold text-zinc-500"
+                              title={valueTypeSupport(effect.key)}
+                            >
+                              {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
+                            </span>
+                          {/if}
+                          <input
+                            bind:value={effect.value}
+                            inputmode="decimal"
+                            maxlength={8}
+                            aria-label="Effect value"
+                            title={maxValueOf(effect.key, effect.value_type) !== null
+                              ? `At most ${maxValueOf(effect.key, effect.value_type)?.toLocaleString()}`
+                              : 'Effect value'}
+                            oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
+                            class="min-w-0 flex-1 bg-transparent px-2 text-sm text-zinc-200 placeholder-zinc-500 outline-none"
+                          />
+                        </div>
+                      </span>
+                    {/if}
                     <span class="flex items-center gap-1.5">
-                      <span class={capsLabel}>Value</span>
-                      <div
-                        class="flex h-9 w-32 items-stretch overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950/60 transition focus-within:border-orange-500/60"
-                      >
-                        {#if valueTypesOf(effect.key, effect.value_type).length > 1}
-                          <button
-                            type="button"
-                            onclick={() => cycleValueType(effect)}
-                            title="{valueTypeSupport(effect.key)} · click for {nextValueType(effect).label}"
-                            aria-label="Value type: {EFFECT_VALUE_TYPE_LABELS[effect.value_type]}"
-                            class="w-8 shrink-0 cursor-pointer border-r border-zinc-700 text-xs font-semibold text-zinc-400 outline-none transition hover:bg-zinc-800/60 hover:text-zinc-100"
-                          >
-                            {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
-                          </button>
-                        {:else}
-                          <span
-                            class="flex w-8 shrink-0 items-center justify-center border-r border-zinc-700 text-xs font-semibold text-zinc-500"
-                            title={valueTypeSupport(effect.key)}
-                          >
-                            {EFFECT_VALUE_TYPE_MARKS[effect.value_type]}
-                          </span>
-                        {/if}
-                        <input
-                          bind:value={effect.value}
-                          inputmode="decimal"
-                          maxlength={8}
-                          aria-label="Effect value"
-                          title={maxValueOf(effect.key, effect.value_type) !== null
-                            ? `At most ${maxValueOf(effect.key, effect.value_type)?.toLocaleString()}`
-                            : 'Effect value'}
-                          oninput={restrictTo(onlyDecimal, v => (effect.value = v))}
-                          class="min-w-0 flex-1 bg-transparent px-2 text-sm text-zinc-200 placeholder-zinc-500 outline-none"
+                      <span class={capsLabel}>Turns</span>
+                      <div class="w-14">
+                        <Input
+                          bind:value={effect.lasting_turns}
+                          inputmode="numeric"
+                          maxlength={3}
+                          aria-label="Lasting turns"
+                          title="0 keeps the effect forever · {turnRangeOf(effect.key).min}–{turnRangeOf(effect.key).max} turns"
+                          oninput={restrictTo(onlyDigits, v => (effect.lasting_turns = v))}
                         />
                       </div>
                     </span>
-                  {/if}
-                  <span class="flex items-center gap-1.5">
-                    <span class={capsLabel}>Turns</span>
-                    <div class="w-14">
-                      <Input
-                        bind:value={effect.lasting_turns}
-                        inputmode="numeric"
-                        maxlength={3}
-                        aria-label="Lasting turns"
-                        title="0 keeps the effect forever · {turnRangeOf(effect.key).min}–{turnRangeOf(effect.key).max} turns"
-                        oninput={restrictTo(onlyDigits, v => (effect.lasting_turns = v))}
-                      />
-                    </div>
-                  </span>
-                  <span class="flex items-center gap-1.5">
-                    <span class={capsLabel}>Chance</span>
-                    <div class="w-14">
-                      <Input
-                        bind:value={effect.chance}
-                        inputmode="numeric"
-                        maxlength={3}
-                        aria-label="Effect chance"
-                        title="Percent chance the effect lands once the item hits"
-                        oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
-                      />
-                    </div>
-                  </span>
-                </div>
+                    <span class="flex items-center gap-1.5">
+                      <span class={capsLabel}>Chance</span>
+                      <div class="w-14">
+                        <Input
+                          bind:value={effect.chance}
+                          inputmode="numeric"
+                          maxlength={3}
+                          aria-label="Effect chance"
+                          title="Percent chance the effect lands once the item hits"
+                          oninput={restrictTo(onlyDigits, v => (effect.chance = v))}
+                        />
+                      </div>
+                    </span>
+                  </div>
+                {/if}
 
                 {#if problem}
                   <p class="mt-1 pl-7 text-[11px] text-red-400">{problem}</p>
@@ -1476,20 +1495,28 @@
         <div class="flex items-start justify-between gap-3 sm:col-span-2">
           <div class="min-w-0">
             <div class={label}>Starter</div>
-            <p class="text-xs text-zinc-500">Given to a player when they register. A starter item is free.</p>
+            <p class="text-xs text-zinc-500">
+              {relicMode
+                ? 'A relic is sold in the shop or granted by hand, never a starter or a reward.'
+                : 'Given to a player when they register. A starter item is free.'}
+            </p>
           </div>
-          <Toggle on={starter} label="Starter" onclick={() => chooseStarter(!starter)} />
+          <Toggle on={starter} label="Starter" disabled={relicMode} onclick={() => chooseStarter(!starter)} />
         </div>
         <div class="flex items-start justify-between gap-3 sm:col-span-2">
           <div class="min-w-0">
             <div class={label}>Rewardable</div>
             <p class="text-xs text-zinc-500">
-              {starter ? 'A starter item is never handed out as a reward.' : 'Can be awarded to players as a reward.'}
+              {relicMode
+                ? 'A relic is sold in the shop or granted by hand, never a reward.'
+                : starter
+                  ? 'A starter item is never handed out as a reward.'
+                  : 'Can be awarded to players as a reward.'}
             </p>
           </div>
-          <Toggle on={rewardable} label="Rewardable" disabled={starter} onclick={() => chooseRewardable(!rewardable)} />
+          <Toggle on={rewardable} label="Rewardable" disabled={starter || relicMode} onclick={() => chooseRewardable(!rewardable)} />
         </div>
-        {#if rewardable && !starter}
+        {#if rewardable && !starter && !relicMode}
           <div class="grid gap-4 sm:col-span-2 sm:grid-cols-3">
             <div>
               <span class={label}>Reward chance (%)</span>

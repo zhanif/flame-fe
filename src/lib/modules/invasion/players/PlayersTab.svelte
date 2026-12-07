@@ -22,6 +22,7 @@
     InvasionConfig,
     InvasionItem,
     InvasionPlayer,
+    InvasionPlayerAffinity,
     InvasionPlayerItem,
     InvasionPlayerLevelStat,
     InvasionPlayerRound,
@@ -57,6 +58,7 @@
     ScrollText,
     Search,
     SlidersHorizontal,
+    Sparkles,
     Swords,
     Trash2,
     X,
@@ -101,6 +103,8 @@
   const MAX_QUOTES = 10;
   const MAX_QUOTE_LENGTH = 200;
   const MAX_PERSONALITY = 60;
+  // The threshold the Affinity tab draws each element's progress against; the bot owns the rule itself.
+  const AFFINITY_UNLOCK_USES = 100;
 
   const COIN_DIRECTIONS = [
     { id: 'give', label: 'Give' },
@@ -109,6 +113,7 @@
 
   const PANEL_TABS = [
     { id: 'inventory', label: 'Inventory', icon: Backpack },
+    { id: 'affinity', label: 'Affinity', icon: Sparkles },
     { id: 'rounds', label: 'Rounds', icon: ScrollText },
     { id: 'editor', label: 'Editor', icon: Pencil },
   ] as const;
@@ -348,6 +353,13 @@
   let playerRoundsRequest = 0;
   let finalizeTarget = $state<InvasionPlayerRound | null>(null);
 
+  // The Affinity tab of an open player: every element with that player's progress on it. Read-only, so it
+  // is fetched afresh each time the tab or the player changes.
+  let affinities = $state<InvasionPlayerAffinity[] | null>(null);
+  let affinitiesLoading = $state(false);
+  let affinitiesOwner: string | null = null;
+  let affinitiesRequest = 0;
+
   let catalog = $state<InvasionItem[] | null>(null);
   let catalogLoading = $state(false);
   let showGrant = $state(false);
@@ -526,6 +538,40 @@
     untrack(() => {
       if (!id || view !== 'rounds') return;
       void loadPlayerRounds();
+    });
+  });
+
+  async function loadAffinities() {
+    const id = inventoryParam.value;
+    if (!id) {
+      affinitiesRequest++;
+      affinitiesLoading = false;
+      return;
+    }
+    const request = ++affinitiesRequest;
+    if (affinitiesOwner !== id) {
+      affinitiesOwner = id;
+      affinities = null;
+    }
+    affinitiesLoading = true;
+    try {
+      const result = await api.invasion.playerAffinities(guildId, id);
+      if (request !== affinitiesRequest) return;
+      affinities = result.affinities;
+    } catch (e: any) {
+      if (request !== affinitiesRequest) return;
+      toast('error', e.message);
+    } finally {
+      if (request === affinitiesRequest) affinitiesLoading = false;
+    }
+  }
+
+  $effect(() => {
+    const id = inventoryParam.value;
+    const view = panelParam.value;
+    untrack(() => {
+      if (!id || view !== 'affinity') return;
+      void loadAffinities();
     });
   });
 
@@ -1265,15 +1311,86 @@
   </div>
 {/snippet}
 
+{#snippet playerAffinityPanel(player: InvasionPlayer)}
+  {@const listed = affinities ?? []}
+  <p class="mt-4 text-[11px] text-zinc-500">
+    {listed.filter(entry => entry.unlocked).length} of {listed.length} elements unlocked ・ progress from {player.name}'s successful
+    technique uses
+  </p>
+
+  <div class="mt-3">
+    {#if affinitiesLoading && !affinities}
+      <div class="rounded-xl ring-1 ring-zinc-800/60" aria-hidden="true">
+        <ul class="divide-y divide-zinc-800/30">
+          {#each Array(3) as _, row (row)}
+            <li class="flex items-center gap-3 px-3 py-2">
+              <div class="h-8 w-8 shrink-0 rounded-lg bg-zinc-800/40 animate-pulse"></div>
+              <div class="min-w-0 flex-1 space-y-1.5">
+                <div class="h-3 w-1/3 rounded bg-zinc-800/40 animate-pulse"></div>
+                <div class="h-1.5 w-full rounded-full bg-zinc-800/40 animate-pulse"></div>
+              </div>
+              <div class="h-3 w-12 rounded bg-zinc-800/40 animate-pulse"></div>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {:else}
+      <div class="rounded-xl ring-1 ring-zinc-800/60">
+        <ul class="divide-y divide-zinc-800/30">
+          {#each listed as entry (entry.id)}
+            <li class="flex items-center gap-3 px-3 py-2">
+              <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60 ring-1 ring-zinc-700/50">
+                {#if entry.emoji}
+                  <Emoji value={entry.emoji} size="h-4 w-4" />
+                {:else}
+                  <Sparkles class="h-3.5 w-3.5 text-zinc-500" />
+                {/if}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="truncate text-xs font-semibold text-zinc-100">{entry.name}</span>
+                  {#if entry.unlocked}
+                    <Badge tone="success">Unlocked</Badge>
+                  {/if}
+                </div>
+                <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-800">
+                  <div
+                    class="h-full rounded-full bg-blue-500"
+                    style="width: {Math.min(100, (entry.uses / AFFINITY_UNLOCK_USES) * 100)}%"
+                  ></div>
+                </div>
+              </div>
+              <div class="shrink-0 text-right">
+                <div class="text-xs tabular-nums text-zinc-300">{entry.uses}/{AFFINITY_UNLOCK_USES}</div>
+                <div class="text-[11px] tabular-nums text-zinc-500">+{Math.round(entry.mastery)}% release</div>
+              </div>
+            </li>
+          {:else}
+            <li class="px-5 py-8 text-center text-xs text-zinc-500">This server has not set up any elements yet.</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet playerPanel(player: InvasionPlayer)}
   {@const editorActive = panelParam.value === 'editor' && isAdmin && player.type === 'system'}
   {@const roundsActive = panelParam.value === 'rounds'}
-  {@const inventoryActive = !editorActive && !roundsActive}
+  {@const affinityActive = panelParam.value === 'affinity'}
+  {@const inventoryActive = !editorActive && !roundsActive && !affinityActive}
   <div class="flex items-center justify-between gap-3 border-zinc-800/60">
     <div class="flex items-center gap-1" role="tablist" aria-label="Player section">
       {#each PANEL_TABS as tab (tab.id)}
         {#if tab.id !== 'editor' || (isAdmin && player.type === 'system')}
-          {@const active = tab.id === 'editor' ? editorActive : tab.id === 'rounds' ? roundsActive : inventoryActive}
+          {@const active =
+            tab.id === 'editor'
+              ? editorActive
+              : tab.id === 'rounds'
+                ? roundsActive
+                : tab.id === 'affinity'
+                  ? affinityActive
+                  : inventoryActive}
           {@const Icon = tab.icon}
           <button
             type="button"
@@ -1333,6 +1450,8 @@
     </div>
   {:else if roundsActive}
     {@render playerRoundsPanel(player)}
+  {:else if affinityActive}
+    {@render playerAffinityPanel(player)}
   {:else}
     <div class="mt-4 flex flex-wrap items-center gap-2">
       <Input

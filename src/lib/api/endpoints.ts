@@ -957,6 +957,19 @@ export interface InvasionPlayerItem {
   created_at: string;
 }
 
+/** One player's progress with one element, as the dashboard's read-only affinity view lists it. */
+export interface InvasionPlayerAffinity {
+  id: string;
+  name: string;
+  /** The element's icon in the form a message shows; null when the guild never uploaded one. */
+  emoji: string | null;
+  /** Successful technique uses of an item attuned to this element. */
+  uses: number;
+  unlocked: boolean;
+  /** The percentage points this element adds to its own release chance right now. */
+  mastery: number;
+}
+
 /** What hitting a fatigue threshold does to a strike: `damage_*` scale the blow, `self_*` make the
  *  exhausted attacker take a share of the strike's full damage as recoil. */
 export type InvasionFatiguePenalty = 'damage_trisect' | 'damage_halve' | 'damage_null' | 'self_trisect' | 'self_halve' | 'self_full';
@@ -1061,6 +1074,8 @@ export interface InvasionConfig {
    *  minutes without a message. */
   sticky_message: boolean;
   starting_coins: number;
+  /** How many relics a member may hold at once; buying another replaces the one they wear. */
+  player_max_relics: number;
   alias_threshold: number;
   punish_chance: number;
   /** How much faster, as a percent of the enemy's agility, a fighter must be to earn an extra action. */
@@ -1146,7 +1161,7 @@ export type InvasionEffectDomain =
   | 'decisive';
 export type InvasionEffectStacking = 'separate' | 'refresh' | 'replace' | 'increase' | 'increase_entity_reset' | 'ignore';
 export type InvasionEffectValueType = 'number' | 'percent' | 'multiplier' | 'none';
-export type InvasionItemType = 'consumable' | 'technique' | 'tool' | 'material';
+export type InvasionItemType = 'consumable' | 'technique' | 'tool' | 'material' | 'relic';
 export type InvasionShopResetType = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export type InvasionRequirement =
@@ -1627,6 +1642,8 @@ export const api = {
       apiCall<{ items: InvasionPlayerItem[]; total: number }>(
         `/guilds/${guildId}/m/invasion/players/${id}/items?page=${query.page}&limit=${query.limit}${query.search ? `&search=${encodeURIComponent(query.search)}` : ''}`,
       ),
+    playerAffinities: (guildId: string, id: string) =>
+      apiCall<{ affinities: InvasionPlayerAffinity[] }>(`/guilds/${guildId}/m/invasion/players/${id}/affinities`),
     playerRounds: (guildId: string, id: string, query: { page: number; limit: number }) =>
       apiCall<{ rounds: InvasionPlayerRound[]; pagination: Pagination }>(
         `/guilds/${guildId}/m/invasion/players/${id}/rounds?page=${query.page}&limit=${query.limit}`,

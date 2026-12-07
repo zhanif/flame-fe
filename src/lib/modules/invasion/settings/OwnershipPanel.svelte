@@ -27,8 +27,9 @@
 
   let saving = $state(false);
   let startingCoins = $state(untrack(() => String(config.starting_coins)));
+  let maxRelics = $state(untrack(() => String(config.player_max_relics)));
 
-  const dirty = $derived((Number(startingCoins) || 0) !== config.starting_coins);
+  const dirty = $derived((Number(startingCoins) || 0) !== config.starting_coins || (Number(maxRelics) || 0) !== config.player_max_relics);
 
   async function save() {
     saving = true;
@@ -42,6 +43,7 @@
         participant_role_id: config.participant_role_id,
         freeze_shop: config.freeze_shop,
         starting_coins: Number(startingCoins) || 0,
+        player_max_relics: Number(maxRelics) || 1,
         alias_threshold: config.alias_threshold,
         punish_chance: config.punish_chance,
       });
@@ -73,6 +75,28 @@
             placeholder="25000"
             oninput={restrictTo(onlyDigits, value => (startingCoins = value))}
             aria-label="Starting coins"
+            disabled={!isAdmin}
+          />
+        </div>
+      </div>
+    </SettingRow>
+  </div>
+
+  <div class="mt-4 border-t border-zinc-800/30 pt-4">
+    <SettingRow
+      title="Maximum relics"
+      hint="How many relics a member may hold at once. Buying another in the shop replaces the one they wear, and lowering the limit never takes away a relic they already hold."
+      variant="caption"
+    >
+      <div class="sm:flex sm:justify-end">
+        <div class="w-40">
+          <Input
+            bind:value={maxRelics}
+            inputmode="numeric"
+            maxlength={3}
+            placeholder="1"
+            oninput={restrictTo(onlyDigits, value => (maxRelics = value))}
+            aria-label="Maximum relics"
             disabled={!isAdmin}
           />
         </div>
