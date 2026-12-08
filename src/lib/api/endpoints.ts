@@ -37,6 +37,9 @@ export interface UserGuild {
   member_count: number | null;
   bot_present: boolean;
   access: Access;
+  /** The permanent flag or an unexpired `premium_until` makes a server premium. */
+  premium: boolean;
+  premium_until: string | null;
 }
 
 export type ModuleSection = 'management' | 'utilities';
@@ -1407,6 +1410,130 @@ export interface Pagination {
   total_pages: number;
 }
 
+/** A dev portal account: signed in with a username and password, never with Discord. */
+export interface DevUser {
+  id: string;
+  username: string;
+  display_name: string | null;
+  last_login_at: string | null;
+}
+
+export interface DevSessionInfo {
+  created_at: string;
+  expires_at: string;
+  device: string | null;
+  ip: string | null;
+}
+
+/** The bot's vitals as the `/api/dev/live` event stream sends them, read from memory on every tick. Uptime is
+ *  counted in the browser, from the overview it already loaded. */
+export interface DevLiveStats {
+  ping: number;
+  memory_bytes: number;
+  guilds: number;
+  members: number;
+}
+
+export interface DevOverview {
+  bot: {
+    name: string | null;
+    avatar_url: string | null;
+    uptime_seconds: number;
+    ping: number;
+    memory_bytes: number;
+    guilds: number;
+    guild_rows: number;
+    members: number;
+    premium_guilds: number;
+    installed_modules: number;
+  };
+  activity: {
+    actions_24h: number;
+    top_modules: { id: string; name: string; count: number }[];
+    recent_guilds: DevGuild[];
+  };
+  dev: {
+    users: number;
+    active_sessions: number;
+  };
+}
+
+export interface DevGuild {
+  id: string;
+  name: string;
+  icon_url: string | null;
+  member_count: number | null;
+  bot_present: boolean;
+  premium: boolean;
+  /** The permanent flag on its own, before `premium_until` is considered. */
+  manual_premium: boolean;
+  premium_until: string | null;
+  joined_at: string;
+  installed_modules?: number;
+}
+
+export interface DevGuildQuery {
+  page: number;
+  limit: number;
+  search?: string;
+  premium?: boolean;
+  sort: 'joined_desc' | 'joined_asc' | 'members_desc' | 'name_asc';
+}
+
+export type DevAuditTab = 'sessions' | 'logins' | 'attempts';
+
+export interface DevAuditUser {
+  id: string;
+  username: string;
+  display_name: string | null;
+}
+
+export interface DevAuditSession {
+  id: string;
+  user_id: string;
+  ip: string | null;
+  user_agent: string | null;
+  device: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  active: boolean;
+  user: DevAuditUser | null;
+}
+
+export interface DevAuditLogin {
+  id: string;
+  user_id: string;
+  session_id: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+  logged_out_at: string | null;
+  user: DevAuditUser | null;
+}
+
+export interface DevAuditAttempt {
+  id: string;
+  username: string;
+  user_id: string | null;
+  success: boolean;
+  reason: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+  user: DevAuditUser | null;
+}
+
+export type DevAuditRow = DevAuditSession | DevAuditLogin | DevAuditAttempt;
+
+export interface DevAuditResult {
+  tab: DevAuditTab;
+  rows: DevAuditRow[];
+  pagination: Pagination;
+  counts: { sessions: number; logins: number; attempts: number };
+}
+
 /** The exceptions and sweep endpoints are the same for every module that guards roles. */
 const roleRules = <Rules>(moduleId: string) => {
   const base = (guildId: string) => `/guilds/${guildId}/m/${moduleId}`;
@@ -1798,4 +1925,23 @@ export const api = {
       apiCall<{ files: { name: string; data: string }[] }>(`/guilds/${guildId}/m/bingo/threads/${id}/export`, 'POST'),
   },
   auditFilters: (guildId: string) => apiCall<AuditFilters>(`/guilds/${guildId}/audit-logs/filters`),
+  dev: {
+    login: (username: string, password: string) => apiCall<{ user: DevUser }>('/dev/auth/login', 'POST', { username, password }),
+    me: () => apiCall<{ user: DevUser; session: DevSessionInfo }>('/dev/auth/me'),
+    logout: () => apiCall<{ success: boolean }>('/dev/auth/logout', 'POST'),
+    overview: () => apiCall<DevOverview>('/dev/overview'),
+    guilds: (query: DevGuildQuery) => {
+      const params = new URLSearchParams({ page: String(query.page), limit: String(query.limit), sort: query.sort });
+      if (query.search) params.set('search', query.search);
+      if (query.premium !== undefined) params.set('premium', String(query.premium));
+      return apiCall<{ guilds: DevGuild[]; pagination: Pagination }>(`/dev/guilds?${params}`);
+    },
+    setPremium: (guildId: string, patch: { premium?: boolean; premium_until?: string | null }) =>
+      apiCall<DevGuild>(`/dev/guilds/${guildId}/premium`, 'PUT', patch),
+    audit: (query: { tab: DevAuditTab; page: number; limit: number; search?: string }) => {
+      const params = new URLSearchParams({ tab: query.tab, page: String(query.page), limit: String(query.limit) });
+      if (query.search) params.set('search', query.search);
+      return apiCall<DevAuditResult>(`/dev/audit?${params}`);
+    },
+  },
 };

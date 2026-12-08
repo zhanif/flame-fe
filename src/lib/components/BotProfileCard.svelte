@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Badge from '$lib/components/Badge.svelte';
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import Input from '$lib/components/Input.svelte';
+  import PremiumBadge from '$lib/components/PremiumBadge.svelte';
   import SaveButton from '$lib/components/SaveButton.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import { api, type BotProfile } from '$lib/api/endpoints';
@@ -119,7 +119,7 @@
 <Card>
   <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <SectionTitle icon={Bot} title="Bot in this server" />
-    {#if saved?.premium}<Badge tone="amber">Premium</Badge>{/if}
+    {#if saved?.premium}<PremiumBadge />{/if}
   </div>
   {#if saved && !saved.premium}
     <p class="mb-5 flex items-center gap-2 rounded-xl bg-amber-500/10 px-4 py-3 text-xs text-amber-400 ring-1 ring-amber-500/25">

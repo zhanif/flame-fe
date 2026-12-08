@@ -4,6 +4,7 @@
   import Card from '$lib/components/Card.svelte';
   import ModulesSection from '$lib/components/ModulesSection.svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
+  import PremiumBadge from '$lib/components/PremiumBadge.svelte';
   import { api } from '$lib/api/endpoints';
   import { moduleCatalog } from '$lib/stores/modules.svelte';
   import { session } from '$lib/stores/session.svelte';
@@ -41,7 +42,13 @@
 <PageHeader page="dashboard" description="Your server at a glance" />
 
 <div class="space-y-5">
-  <Card class="flex flex-col lg:flex-row lg:items-center gap-5">
+  <Card class="relative flex flex-col lg:flex-row lg:items-center gap-5 {guild?.premium ? 'ring-1 ring-amber-400/20' : ''}">
+    {#if guild?.premium}
+      <div
+        class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
+        aria-hidden="true"
+      ></div>
+    {/if}
     <div class="flex items-center gap-3.5 min-w-0 lg:flex-1">
       {#if guild}
         <Avatar src={guild.icon_url} name={guild.name} id={guild.id} />
@@ -54,6 +61,7 @@
             </span>
             <Badge tone="success">Online</Badge>
             <Badge tone={guild.access === 'admin' ? 'brand' : 'info'}>{guild.access === 'admin' ? 'Admin' : 'Moderator'}</Badge>
+            {#if guild.premium}<PremiumBadge until={guild.premium_until} />{/if}
           </div>
         </div>
       {:else}

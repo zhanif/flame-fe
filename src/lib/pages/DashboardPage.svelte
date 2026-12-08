@@ -4,6 +4,7 @@
   import Button from '$lib/components/Button.svelte';
   import Card from '$lib/components/Card.svelte';
   import LegalLinks from '$lib/components/LegalLinks.svelte';
+  import PremiumBadge from '$lib/components/PremiumBadge.svelte';
   import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import { bot } from '$lib/stores/bot.svelte';
   import { router } from '$lib/stores/router.svelte';
@@ -67,7 +68,13 @@
   {:else}
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
       {#each guilds as guild (guild.id)}
-        <Card interactive class={guild.bot_present ? '' : 'opacity-75'}>
+        <Card interactive class="relative {guild.bot_present ? '' : 'opacity-75'} {guild.premium ? 'ring-1 ring-amber-400/25' : ''}">
+          {#if guild.premium}
+            <div
+              class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
+              aria-hidden="true"
+            ></div>
+          {/if}
           <div class="flex items-center gap-3">
             <Avatar src={guild.icon_url} name={guild.name} id={guild.id} dim={!guild.bot_present} />
             <div class="min-w-0 flex-1">
@@ -75,6 +82,9 @@
               <p class="text-xs text-zinc-500 mt-0.5">
                 {guild.member_count ? `${guild.member_count.toLocaleString()} members` : guild.access === 'admin' ? 'Admin' : 'Moderator'}
               </p>
+              {#if guild.premium}
+                <div class="mt-1.5"><PremiumBadge until={guild.premium_until} /></div>
+              {/if}
             </div>
             {#if guild.bot_present}
               <Badge tone="success"><Check class="w-3 h-3" /> Added</Badge>

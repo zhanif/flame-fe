@@ -4,9 +4,16 @@ const GUILD_PAGES: GuildPage[] = ['dashboard', 'settings', 'audit', 'slash'];
 
 export type LegalPage = 'privacy' | 'terms';
 
+/** The owner's panel, apart from the Discord dashboard: `#/dev/<page>`. */
+export type DevPage = 'login' | 'dashboard' | 'guilds' | 'audit';
+
+const DEV_PAGES: DevPage[] = ['login', 'dashboard', 'guilds', 'audit'];
+
 interface Route {
   /** A public legal page: `#/privacy`, `#/terms`. Shown with or without a session. */
   legal: LegalPage | null;
+  /** The dev portal page when the address is `#/dev/...`, otherwise null. */
+  dev: DevPage | null;
   guildId: string | null;
   page: GuildPage;
   /** Set on a module's own page: `#/guild/<id>/m/<moduleId>`. */
@@ -16,24 +23,37 @@ interface Route {
 }
 
 // Hash routing: `#/` is the server list, `#/guild/<id>/<page>` a server page,
-// `#/guild/<id>/m/<moduleId>` the page of an installed module. A page keeps its own state in `?key=value`
-// after the path, so a link opens exactly where it was copied and Back goes one step, not to the start.
+// `#/guild/<id>/m/<moduleId>` the page of an installed module, `#/dev/<page>` the dev portal.
+// A page keeps its own state in `?key=value` after the path, so a link opens exactly where it was copied
+// and Back goes one step, not to the start.
 function parse(): Route {
   const [path, search = ''] = window.location.hash.replace(/^#/, '').split('?');
   const query = new URLSearchParams(search);
-  const [, root, guildId, page, moduleId] = path.split('/');
-  if (root === 'privacy' || root === 'terms') return { legal: root, guildId: null, page: 'dashboard', moduleId: null, query };
-  if (root === 'guild' && guildId) {
-    if (page === 'm' && moduleId) return { legal: null, guildId, page: 'dashboard', moduleId, query };
+  // `#/<root>/<second>/<third>/<fourth>`: a dev page is the second segment, while a guild page keeps its id
+  // in the second and its page in the third.
+  const [, root, second, third, fourth] = path.split('/');
+  if (root === 'privacy' || root === 'terms') return { legal: root, dev: null, guildId: null, page: 'dashboard', moduleId: null, query };
+  if (root === 'dev')
     return {
       legal: null,
-      guildId,
-      page: GUILD_PAGES.includes(page as GuildPage) ? (page as GuildPage) : 'dashboard',
+      dev: DEV_PAGES.includes(second as DevPage) ? (second as DevPage) : 'dashboard',
+      guildId: null,
+      page: 'dashboard',
+      moduleId: null,
+      query,
+    };
+  if (root === 'guild' && second) {
+    if (third === 'm' && fourth) return { legal: null, dev: null, guildId: second, page: 'dashboard', moduleId: fourth, query };
+    return {
+      legal: null,
+      dev: null,
+      guildId: second,
+      page: GUILD_PAGES.includes(third as GuildPage) ? (third as GuildPage) : 'dashboard',
       moduleId: null,
       query,
     };
   }
-  return { legal: null, guildId: null, page: 'dashboard', moduleId: null, query };
+  return { legal: null, dev: null, guildId: null, page: 'dashboard', moduleId: null, query };
 }
 
 let _route: Route = $state(parse());
@@ -42,6 +62,9 @@ window.addEventListener('hashchange', () => (_route = parse()));
 export const router = {
   get legal() {
     return _route.legal;
+  },
+  get dev() {
+    return _route.dev;
   },
   get guildId() {
     return _route.guildId;
@@ -73,6 +96,11 @@ export const router = {
   },
   legalPage(page: LegalPage) {
     window.location.hash = `#/${page}`;
+    window.scrollTo(0, 0);
+  },
+  /** A dev portal page (`#/dev/dashboard`). */
+  devPage(page: DevPage = 'dashboard') {
+    window.location.hash = `#/dev/${page}`;
     window.scrollTo(0, 0);
   },
   /** A server page, optionally opened with a filter already set (`router.guild(id, 'slash', { module: 'booster' })`). */
