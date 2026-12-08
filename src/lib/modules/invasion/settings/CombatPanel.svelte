@@ -19,7 +19,7 @@
   import { pageTone } from '$lib/nav';
   import { toneText } from '$lib/ui';
   import { onlyDecimal, onlyDigits, restrictTo } from '$lib/utils/number-input';
-  import { Droplet, Flame, Gavel, Heart, HeartPulse, Plus, Swords, Trash2, Zap } from '@lucide/svelte';
+  import { Droplet, Flame, Gavel, Heart, HeartPulse, Plus, Shield, Swords, Trash2, Zap } from '@lucide/svelte';
   import type { Component } from 'svelte';
   import { untrack } from 'svelte';
 
@@ -119,6 +119,8 @@
     untrack(() => [...(config.system_control?.break_control_effects ?? ['paralyzed', 'sleep', 'confuse'])]),
   );
   let shockwaveDamage = $state(untrack(() => String(config.system_control?.shockwaves_damage ?? 25000)));
+  let blessingTurns = $state(untrack(() => String(config.raid_protection_duration?.blessing ?? 10)));
+  let malevolentTurns = $state(untrack(() => String(config.raid_protection_duration?.malevolent ?? 25)));
 
   function toggleBreakEffect(effect: 'paralyzed' | 'sleep' | 'confuse') {
     breakEffects = breakEffects.includes(effect) ? breakEffects.filter(e => e !== effect) : [...breakEffects, effect];
@@ -147,7 +149,9 @@
       threshold() !== config.double_turn_agility_threshold ||
       doubleTurnChance() !== config.double_turn_chance ||
       JSON.stringify(parsed) !== JSON.stringify(config.passive_regen) ||
-      JSON.stringify(parsedTiers) !== JSON.stringify(config.fatigue_penalties),
+      JSON.stringify(parsedTiers) !== JSON.stringify(config.fatigue_penalties) ||
+      raidTurns(blessingTurns) !== (config.raid_protection_duration?.blessing ?? 10) ||
+      raidTurns(malevolentTurns) !== (config.raid_protection_duration?.malevolent ?? 25),
   );
 
   function chance(): number {
@@ -161,6 +165,10 @@
 
   function doubleTurnChance(): number {
     return Math.min(100, Math.max(0, Math.round(Number(doubleChance) || 0)));
+  }
+
+  function raidTurns(text: string): number {
+    return Math.min(1000, Math.max(0, Math.round(Number(text) || 0)));
   }
 
   function modeOf(stat: StatField): InvasionRegenMode {
@@ -266,6 +274,10 @@
           break_control_effects: breakEffects,
           shockwaves_damage: Math.max(0, Number(shockwaveDamage) || 0),
         },
+        raid_protection_duration: {
+          blessing: raidTurns(blessingTurns),
+          malevolent: raidTurns(malevolentTurns),
+        },
       });
       punishChance = String(next.punish_chance);
       doubleThreshold = String(next.double_turn_agility_threshold);
@@ -274,6 +286,8 @@
       breakChance = String(next.system_control?.break_control_chance ?? 25);
       breakEffects = [...(next.system_control?.break_control_effects ?? ['paralyzed', 'sleep', 'confuse'])];
       shockwaveDamage = String(next.system_control?.shockwaves_damage ?? 25000);
+      blessingTurns = String(next.raid_protection_duration?.blessing ?? 10);
+      malevolentTurns = String(next.raid_protection_duration?.malevolent ?? 25);
       draft = draftOf(next.passive_regen);
       tiers = tierDrafts(next.fatigue_penalties);
       onSaved(next);
@@ -683,6 +697,46 @@
             {effect}
           </button>
         {/each}
+      </div>
+    </section>
+
+    <section class="py-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <SectionTitle icon={Shield} title="Raid protection" />
+      </div>
+      <p class="mt-1.5 text-xs text-zinc-500">
+        The auras a raid opens with: a blessing on every member and a malevolent on the boss, each capping the damage one blow can take. 0
+        turns one off.
+      </p>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Member blessing (turns)</span>
+          <div class="mt-2">
+            <Input
+              bind:value={blessingTurns}
+              inputmode="numeric"
+              maxlength={4}
+              placeholder="10"
+              oninput={restrictTo(onlyDigits, value => (blessingTurns = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
+        <div class="rounded-xl bg-zinc-950/40 p-3 ring-1 ring-zinc-800/60">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Boss malevolent (turns)</span>
+          <div class="mt-2">
+            <Input
+              bind:value={malevolentTurns}
+              inputmode="numeric"
+              maxlength={4}
+              placeholder="25"
+              oninput={restrictTo(onlyDigits, value => (malevolentTurns = value))}
+              disabled={!isAdmin}
+              class="h-10 text-base font-semibold"
+            />
+          </div>
+        </div>
       </div>
     </section>
   </div>

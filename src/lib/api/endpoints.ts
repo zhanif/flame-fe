@@ -1089,7 +1089,15 @@ export interface InvasionConfig {
   tournament_rewards: InvasionTournamentRewards;
   /** How system fighters handle idle turns and breaking out of control effects. */
   system_control: InvasionSystemControl;
+  /** How many turns a raid's opening blessing and the boss's malevolent last. */
+  raid_protection_duration: InvasionRaidProtection;
   warnings: string[];
+}
+
+/** How many turns a raid's opening protection lasts, 0 turning one off. */
+export interface InvasionRaidProtection {
+  blessing: number;
+  malevolent: number;
 }
 
 export type InvasionBreakControlEffect = 'paralyzed' | 'sleep' | 'confuse';
