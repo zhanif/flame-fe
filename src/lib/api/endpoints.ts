@@ -777,7 +777,7 @@ export interface InvasionPlayer {
 }
 
 export type InvasionTransactionType =
-  'purchase' | 'sale' | 'reward' | 'refund' | 'mod_grant' | 'mod_revoke' | 'grant' | 'upgrade' | 'claim';
+  'purchase' | 'sale' | 'reward' | 'refund' | 'mod_grant' | 'mod_revoke' | 'grant' | 'upgrade' | 'claim' | 'trade';
 
 export type InvasionRoundType =
   | 'raid'

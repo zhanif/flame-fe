@@ -1148,7 +1148,7 @@
       {:else}
         <Combobox
           bind:value={grantItemId}
-          options={grantable.map(item => ({ value: item.id, label: item.name }))}
+          options={grantable.map(item => ({ value: item.id, label: titleCase(item.name) }))}
           placeholder="Search items"
           label="Item"
           class="w-full"
@@ -1320,55 +1320,50 @@
 
   <div class="mt-3">
     {#if affinitiesLoading && !affinities}
-      <div class="rounded-xl ring-1 ring-zinc-800/60" aria-hidden="true">
-        <ul class="divide-y divide-zinc-800/30">
-          {#each Array(3) as _, row (row)}
-            <li class="flex items-center gap-3 px-3 py-2">
-              <div class="h-8 w-8 shrink-0 rounded-lg bg-zinc-800/40 animate-pulse"></div>
-              <div class="min-w-0 flex-1 space-y-1.5">
-                <div class="h-3 w-1/3 rounded bg-zinc-800/40 animate-pulse"></div>
-                <div class="h-1.5 w-full rounded-full bg-zinc-800/40 animate-pulse"></div>
-              </div>
-              <div class="h-3 w-12 rounded bg-zinc-800/40 animate-pulse"></div>
-            </li>
-          {/each}
-        </ul>
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+        {#each Array(3) as _, card (card)}
+          <div class="rounded-xl p-3 ring-1 ring-zinc-800/60">
+            <div class="flex items-center gap-2">
+              <div class="h-7 w-7 shrink-0 rounded-lg bg-zinc-800/40 animate-pulse"></div>
+              <div class="h-3 w-1/2 rounded bg-zinc-800/40 animate-pulse"></div>
+            </div>
+            <div class="mt-2 h-1.5 w-full rounded-full bg-zinc-800/40 animate-pulse"></div>
+            <div class="mt-1.5 h-3 w-2/3 rounded bg-zinc-800/40 animate-pulse"></div>
+          </div>
+        {/each}
       </div>
-    {:else}
-      <div class="rounded-xl ring-1 ring-zinc-800/60">
-        <ul class="divide-y divide-zinc-800/30">
-          {#each listed as entry (entry.id)}
-            <li class="flex items-center gap-3 px-3 py-2">
-              <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60 ring-1 ring-zinc-700/50">
+    {:else if listed.length}
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {#each listed as entry (entry.id)}
+          <div class="rounded-xl p-3 ring-1 ring-zinc-800/60">
+            <div class="flex items-center gap-2">
+              <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-800/60 ring-1 ring-zinc-700/50">
                 {#if entry.emoji}
                   <Emoji value={entry.emoji} size="h-4 w-4" />
                 {:else}
                   <Sparkles class="h-3.5 w-3.5 text-zinc-500" />
                 {/if}
               </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2">
-                  <span class="truncate text-xs font-semibold text-zinc-100">{entry.name}</span>
-                  {#if entry.unlocked}
-                    <Badge tone="success">Unlocked</Badge>
-                  {/if}
-                </div>
-                <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                  <div
-                    class="h-full rounded-full bg-blue-500"
-                    style="width: {Math.min(100, (entry.uses / AFFINITY_UNLOCK_USES) * 100)}%"
-                  ></div>
-                </div>
-              </div>
-              <div class="shrink-0 text-right">
-                <div class="text-xs tabular-nums text-zinc-300">{entry.uses}/{AFFINITY_UNLOCK_USES}</div>
-                <div class="text-[11px] tabular-nums text-zinc-500">+{Math.round(entry.mastery)}% release</div>
-              </div>
-            </li>
-          {:else}
-            <li class="px-5 py-8 text-center text-xs text-zinc-500">This server has not set up any elements yet.</li>
-          {/each}
-        </ul>
+              <span class="min-w-0 flex-1 truncate text-xs font-semibold text-zinc-100" title={titleCase(entry.name)}
+                >{titleCase(entry.name)}</span
+              >
+              {#if entry.unlocked}
+                <Badge tone="success">Unlocked</Badge>
+              {/if}
+            </div>
+            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800">
+              <div class="h-full rounded-full bg-blue-500" style="width: {Math.min(100, (entry.uses / AFFINITY_UNLOCK_USES) * 100)}%"></div>
+            </div>
+            <div class="mt-1.5 flex items-center justify-between text-[11px] tabular-nums">
+              <span class="text-zinc-300">{entry.uses}/{AFFINITY_UNLOCK_USES}</span>
+              <span class="text-zinc-500">+{Math.round(entry.mastery)}% release</span>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <div class="rounded-xl ring-1 ring-zinc-800/60">
+        <div class="px-5 py-8 text-center text-xs text-zinc-500">This server has not set up any elements yet.</div>
       </div>
     {/if}
   </div>

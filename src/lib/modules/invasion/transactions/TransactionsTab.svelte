@@ -35,6 +35,7 @@
     grant: 'Grant',
     upgrade: 'Upgrade',
     claim: 'Claim',
+    trade: 'Trade',
   };
   const TYPE_TONES: Record<InvasionTransactionType, 'success' | 'warning' | 'neutral' | 'brand' | 'info' | 'accent'> = {
     purchase: 'info',
@@ -46,6 +47,7 @@
     grant: 'neutral',
     upgrade: 'info',
     claim: 'accent',
+    trade: 'info',
   };
   // A type this dashboard does not know yet still reads on the table instead of leaving the column empty:
   // the raw value is shown in title case and takes the neutral tone until it gets a label of its own.
@@ -153,6 +155,7 @@
     grant: 'Granted by an admin.',
     upgrade: 'An item was improved to a higher level.',
     claim: 'An evolved item was bought and consumed its predecessor.',
+    trade: 'Moved between two trading members.',
   };
   const typeHint = (transaction: InvasionTransaction) =>
     transaction.reason?.trim() || TYPE_HINTS[transaction.type] || 'A coin or item movement.';
