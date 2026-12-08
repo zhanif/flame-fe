@@ -12,7 +12,7 @@
   import LeaderboardTab from '$lib/modules/invasion/leaderboard/LeaderboardTab.svelte';
   import TransactionsTab from '$lib/modules/invasion/transactions/TransactionsTab.svelte';
   import { api } from '$lib/api/endpoints';
-  import type { InvasionConfig, InvasionOverview } from '$lib/api/endpoints';
+  import type { InvasionConfig } from '$lib/api/endpoints';
   import { BarChart3, Coins, Package, ScrollText, Settings, Trophy, Users } from '@lucide/svelte';
   import { toast } from '$lib/stores/toast.svelte';
   import { urlParam } from '$lib/utils/url-param';
@@ -23,16 +23,17 @@
   const tabParam = urlParam('tab', 'leaderboard');
   const tab = $derived(tabParam.value);
 
-  let overview: InvasionOverview | null = $state(null);
   let config: InvasionConfig | null = $state(null);
   let loading = $state(true);
 
   onMount(async () => {
-    const [counts, settings] = await Promise.allSettled([api.invasion.overview(guildId), api.invasion.config(guildId)]);
-    if (counts.status === 'fulfilled') overview = counts.value;
-    if (settings.status === 'fulfilled') config = settings.value;
-    else toast('error', settings.reason?.message ?? 'Could not load the invasion settings');
-    loading = false;
+    try {
+      config = await api.invasion.config(guildId);
+    } catch (e: any) {
+      toast('error', e?.message ?? 'Could not load the invasion settings');
+    } finally {
+      loading = false;
+    }
   });
 
   const tabs = [
@@ -62,7 +63,7 @@
     {#if loading}
       <LeaderboardSkeleton />
     {:else}
-      <LeaderboardTab {overview} />
+      <LeaderboardTab {guildId} />
     {/if}
   {:else if tab === 'settings'}
     {#if config}

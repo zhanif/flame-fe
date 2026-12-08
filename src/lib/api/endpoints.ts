@@ -677,6 +677,124 @@ export interface InvasionOverview {
   items_by_rarity: Record<string, number>;
 }
 
+export type InvasionLeaderboardRange = '7d' | '30d' | 'all';
+
+/** One player as the leaderboard ranks them: the totals of the chosen window and the balance held now. */
+export interface InvasionLeaderboardPlayer {
+  id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  type: InvasionPlayerType;
+  level: number;
+  coins: number;
+  rounds: number;
+  wins: number;
+  damage: number;
+  /** The average performance score of the rounds that ranked by performance. */
+  performance: number;
+  /** `wins / rounds`, from 0 to 1. */
+  win_rate: number;
+}
+
+export interface InvasionLeaderboardTotals {
+  rounds: number;
+  active_rounds: number;
+  players: number;
+  member_players: number;
+  system_players: number;
+  fights: number;
+  actions: number;
+  transactions: number;
+  /** The coins every player holds right now. */
+  coins: number;
+}
+
+/** The five rankings the leaderboard can sort by. */
+export interface InvasionLeaderboardTop {
+  coins: InvasionLeaderboardPlayer[];
+  level: InvasionLeaderboardPlayer[];
+  wins: InvasionLeaderboardPlayer[];
+  damage: InvasionLeaderboardPlayer[];
+  performance: InvasionLeaderboardPlayer[];
+}
+
+export interface InvasionLeaderboardDay {
+  day: string;
+  started: number;
+  finished: number;
+}
+
+export interface InvasionLeaderboardComposition {
+  players_by_type: Record<string, number>;
+  system_by_kind: Record<string, number>;
+}
+
+export interface InvasionLeaderboardMover {
+  id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  type: InvasionPlayerType;
+  amount: number;
+}
+
+export interface InvasionLeaderboardEconomy {
+  earned: number;
+  spent: number;
+  net: number;
+  by_type: Record<string, number>;
+  top_earners: InvasionLeaderboardMover[];
+  top_spenders: InvasionLeaderboardMover[];
+}
+
+export interface InvasionLeaderboardItemStat {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface InvasionLeaderboardItems {
+  by_rarity: Record<string, number>;
+  top_used: InvasionLeaderboardItemStat[];
+  top_owned: InvasionLeaderboardItemStat[];
+}
+
+export interface InvasionLeaderboardRecent {
+  id: string;
+  number: number;
+  type: InvasionRoundType;
+  status: InvasionRoundStatus;
+  created_at: string;
+  players: number;
+  reward_pool: number;
+  mvp_name: string | null;
+  last_hit_name: string | null;
+  top_damage_name: string | null;
+  top_damage: number;
+}
+
+export interface InvasionLeaderboardHighlights {
+  biggest_damage: { player_id: string; name: string; avatar_url: string | null; amount: number } | null;
+  richest: InvasionLeaderboardPlayer | null;
+  highest_level: InvasionLeaderboardPlayer | null;
+  most_active: InvasionLeaderboardPlayer | null;
+}
+
+/** The whole Invasion leaderboard over one window: counts, rankings, volume, make-up, coin flow, items,
+ *  recent rounds and highlights. */
+export interface InvasionLeaderboard {
+  range: InvasionLeaderboardRange;
+  totals: InvasionLeaderboardTotals;
+  top: InvasionLeaderboardTop;
+  activity: InvasionLeaderboardDay[];
+  composition: InvasionLeaderboardComposition;
+  economy: InvasionLeaderboardEconomy;
+  items: InvasionLeaderboardItems;
+  recent: InvasionLeaderboardRecent[];
+  highlights: InvasionLeaderboardHighlights;
+}
+
 export type InvasionChannelType = 'thread' | 'channel';
 export type InvasionPlayerLevellingMode = 'schema' | 'built_in';
 
@@ -1740,6 +1858,8 @@ export const api = {
   },
   invasion: {
     overview: (guildId: string) => apiCall<InvasionOverview>(`/guilds/${guildId}/m/invasion/overview`),
+    leaderboard: (guildId: string, range: InvasionLeaderboardRange) =>
+      apiCall<InvasionLeaderboard>(`/guilds/${guildId}/m/invasion/leaderboard?range=${range}`),
     config: (guildId: string) => apiCall<InvasionConfig>(`/guilds/${guildId}/m/invasion/config`),
     players: (
       guildId: string,
