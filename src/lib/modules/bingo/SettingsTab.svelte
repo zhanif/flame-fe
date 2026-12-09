@@ -5,7 +5,6 @@
   import CommandPill from '$lib/components/CommandPill.svelte';
   import Input from '$lib/components/Input.svelte';
   import RoleSelect from '$lib/components/RoleSelect.svelte';
-  import SaveButton from '$lib/components/SaveButton.svelte';
   import SectionTitle from '$lib/components/SectionTitle.svelte';
   import SegmentedControl from '$lib/components/SegmentedControl.svelte';
   import SettingRow from '$lib/components/SettingRow.svelte';
@@ -158,7 +157,10 @@
       <SettingRow title="Bingo forum" hint="A new thread in this forum becomes a round when its first message carries the tag.">
         <ChannelPicker {channels} types={[15]} bind:value={channelId} none="Pick a forum" label="Bingo forum" disabled={!isAdmin} />
       </SettingRow>
-      <SettingRow title="Tag pattern" hint="A regular expression tested against the first message of a thread, for example #Chapter\\d+.">
+      <SettingRow
+        title="Tag pattern"
+        hint="A regular expression tested against the first 1,000 characters of a thread's first message, for example #Chapter\\d+."
+      >
         <Input bind:value={regex} maxlength={config.limits.regex} disabled={!isAdmin} placeholder="#Chapter\\d+" aria-label="Tag pattern" />
       </SettingRow>
       <SettingRow title="Try it" hint="Paste a thread's first message to see the tag it would give.">

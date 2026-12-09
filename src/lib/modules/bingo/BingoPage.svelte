@@ -67,7 +67,7 @@
       title: 'How detection works',
       steps: [
         {
-          text: "Thread mode reads threads in the bingo forum: the tag pattern is a regular expression tested against a thread's first message, and the first match is the round tag.",
+          text: "Thread mode reads threads in the bingo forum: the tag pattern is a regular expression tested against the first 1,000 characters of a thread's first message, and the first match is the round tag.",
         },
         {
           text: 'Channel mode holds one round at a time in the bingo channel. A moderator opens it with /bingo-manager start <tag> and closes it with /bingo-manager stop; members submit a message that opens with the tag.',
