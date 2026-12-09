@@ -223,7 +223,10 @@
           {/each}
         </div>
       {:else}
-        <SettingRow title="Publish channel" hint="Where new quotes are posted. Pick Not published to stop posting them.">
+        <SettingRow
+          title="Publish channel"
+          hint="Where new quotes are posted. Pick Not published to stop posting them. A locked thread is fine as long as I can manage threads there."
+        >
           <ChannelPicker
             {channels}
             bind:value={publishChannel}
