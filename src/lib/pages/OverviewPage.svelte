@@ -42,13 +42,7 @@
 <PageHeader page="dashboard" description="Your server at a glance" />
 
 <div class="space-y-5">
-  <Card class="relative flex flex-col lg:flex-row lg:items-center gap-5 {guild?.premium ? 'ring-1 ring-amber-400/20' : ''}">
-    {#if guild?.premium}
-      <div
-        class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/70 to-transparent"
-        aria-hidden="true"
-      ></div>
-    {/if}
+  <Card accent={guild?.premium ? 'amber' : null} class="flex flex-col lg:flex-row lg:items-center gap-5">
     <div class="flex items-center gap-3.5 min-w-0 lg:flex-1">
       {#if guild}
         <Avatar src={guild.icon_url} name={guild.name} id={guild.id} />
