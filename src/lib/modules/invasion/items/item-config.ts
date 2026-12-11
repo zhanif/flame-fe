@@ -12,6 +12,14 @@ export const ITEM_CONFIG_SECTIONS: { id: ItemConfigSection; label: string; icon:
   { id: 'effect', label: 'Effects', icon: Sparkles },
 ];
 
+/** The element name that stands for "no element". The bot still stores it as a real element an item may be
+ *  attuned to, but such an item reads as its own effect instead of that element's icon. */
+export const BARE_ELEMENT = 'none';
+
+export function isBareElement(name: string): boolean {
+  return name.trim().toLowerCase() === BARE_ELEMENT;
+}
+
 /** The heading of a section, for the panel (or skeleton) that shows it. */
 export function itemConfigSection(id: ItemConfigSection) {
   return ITEM_CONFIG_SECTIONS.find(section => section.id === id) ?? ITEM_CONFIG_SECTIONS[0];

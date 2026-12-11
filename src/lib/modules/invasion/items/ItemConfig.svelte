@@ -192,7 +192,7 @@
   // ward carries no number at all, so it has nothing to show.
   const amountText = (value: number, type: InvasionEffectValue['type'], unit?: string) => {
     const text = valueText(value, type);
-    return unit && type === 'number' ? `${text} ${unit}` : text;
+    return unit && type !== 'none' ? `${text} ${unit}` : text;
   };
   const measured = (effect: InvasionItemEffect) => effect.default_values.filter(entry => entry.type !== 'none');
   const hasValue = (effect: InvasionItemEffect) => measured(effect).length > 0;

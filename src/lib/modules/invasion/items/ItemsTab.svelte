@@ -27,6 +27,7 @@
     labelOptions,
   } from '$lib/modules/invasion/items/effect-labels';
   import { emojiTint } from '$lib/modules/invasion/items/emoji-tint.svelte';
+  import { isBareElement } from '$lib/modules/invasion/items/item-config';
   import type {
     DiscordRole,
     InvasionEffectTarget,
@@ -207,11 +208,12 @@
   const rarityOf = (id: string | null) => defs?.rarities.find(rarity => rarity.id === id) ?? null;
   const affinityOf = (id: string | null) => defs?.affinities.find(affinity => affinity.id === id) ?? null;
   // The icon the item reads as, the same rule the bot uses in battle: its element's uploaded emoji, or else
-  // the emoji of its highest-domain effect. A plain character on the element does not stand in, so an
+  // the emoji of its highest-domain effect. The bare element ("none") is no element, so it reads as its own
+  // effect even when that element has an icon. A plain character on the element does not stand in, so an
   // element that was never uploaded reads as the item's own effect. An item with neither shows no icon.
   const itemIconOf = (item: InvasionItem) => {
     const affinity = affinityOf(item.affinity_id);
-    if (affinity?.emoji.discord) return affinity.emoji;
+    if (affinity?.emoji.discord && !isBareElement(affinity.name)) return affinity.emoji;
     let icon: InvasionEmoji | null = null;
     let rank = -1;
     for (const ref of item.effects) {
@@ -597,9 +599,9 @@
         ? ' · permanent'
         : ` · ${ref.lasting_turns} ${ref.lasting_turns === 1 ? 'turn' : 'turns'}`
       : '';
-    const chance = ref.chance < 100 ? ` · ${ref.chance}% chance` : '';
-    const value = effectValueText(ref) ? `: ${effectValueText(ref)}${unit}` : '';
-    return `${name}${value}${lasting}${chance} · ${EFFECT_TARGET_LABELS[ref.target]}`;
+    const chance = ref.chance < 100 ? ` (${ref.chance}%)` : '';
+    const value = effectValueText(ref) ? `: ${effectValueText(ref)}${unit}` : definition?.unit ? `: ${definition.unit}` : '';
+    return `${name}${value}${chance}${lasting} · ${EFFECT_TARGET_LABELS[ref.target]}`;
   };
 
   // The editor holds its fields as text, so the readout it shows is spelled from the numbers they stand
@@ -1595,7 +1597,7 @@
           <div class="flex items-center justify-between gap-3">
             <span
               class={label}
-              title="A player can use the item only when every requirement below is met. Use a group to combine conditions with And or Or."
+              title="A player can use the item when at least one requirement below is met. A group combines its conditions with And or Or."
               >Requirements</span
             >
             {#if !starter}
